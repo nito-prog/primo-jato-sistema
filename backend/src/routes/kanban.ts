@@ -1,0 +1,50 @@
+import { Router, Response } from 'express';
+import { prisma } from '../prisma';
+import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+
+const router = Router();
+
+const KANBAN_LANES = [
+  { id: 'AGUARDANDO', title: 'Aguardando Pátio', color: 'gray' },
+  { id: 'EM_AVALIACAO', title: 'Em Avaliação / Checklist', color: 'blue' },
+  { id: 'EM_LAVAGEM', title: 'Em Lavagem Técnica', color: 'gold' },
+  { id: 'EM_DETALHAMENTO', title: 'Em Detalhamento / Polimento', color: 'orange' },
+  { id: 'PRONTO', title: 'Pronto / Retirada', color: 'green' },
+  { id: 'ENTREGUE', title: 'Entregue / Concluído', color: 'darkGray' },
+];
+
+router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const orders = await prisma.serviceOrder.findMany({
+      where: {
+        OR: [
+          { status: { in: ['AGUARDANDO', 'EM_AVALIACAO', 'EM_LAVAGEM', 'EM_DETALHAMENTO', 'PRONTO'] } },
+          { status: 'ENTREGUE', entryDate: { gte: startOfToday } },
+        ],
+      },
+      orderBy: { entryDate: 'asc' },
+      take: 200,
+      include: {
+        customer: true,
+        vehicle: true,
+        employee: true,
+        items: {
+          include: { service: true },
+        },
+      },
+    });
+
+    const lanes = KANBAN_LANES.map((lane) => ({
+      ...lane,
+      orders: orders.filter((o) => o.status === lane.id),
+    }));
+
+    res.json({ lanes, totalCount: orders.length });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

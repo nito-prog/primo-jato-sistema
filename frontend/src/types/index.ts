@@ -1,0 +1,339 @@
+export interface User {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: 'ADMIN' | 'GERENTE' | 'ATENDENTE' | 'OPERADOR';
+  avatarUrl?: string;
+  phone?: string;
+  active?: boolean;
+  permissions: Permission[];
+}
+
+export type Permission =
+  | 'DASHBOARD_VIEW' | 'ORDERS_CREATE' | 'KANBAN_MANAGE' | 'CUSTOMERS_MANAGE'
+  | 'SERVICES_MANAGE' | 'APPOINTMENTS_MANAGE' | 'PLATES_USE' | 'LOYALTY_MANAGE'
+  | 'REPORTS_VIEW' | 'TEAM_MANAGE' | 'FISCAL_MANAGE' | 'FINANCIAL_MANAGE';
+
+export interface Customer {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  whatsapp: string;
+  email?: string;
+  document?: string;
+  address?: string;
+  notes?: string;
+  status: string;
+  privacyConsent: boolean;
+  whatsappAuthorized: boolean;
+  consentDate?: string;
+  consentOrigin?: string;
+  vehicles?: Vehicle[];
+  loyaltyCycles?: LoyaltyCycle[];
+  loyaltyRewards?: LoyaltyReward[];
+  serviceOrders?: ServiceOrder[];
+  _count?: {
+    serviceOrders: number;
+  };
+}
+
+export interface Vehicle {
+  id: string;
+  code: string;
+  plate: string;
+  brand: string;
+  model: string;
+  color: string;
+  year?: number;
+  customerId: string;
+  notes?: string;
+  customer?: Customer;
+}
+
+export interface ServiceCategory {
+  id: string;
+  name: string;
+  description?: string;
+  order: number;
+  services?: Service[];
+}
+
+export interface Service {
+  id: string;
+  name: string;
+  description?: string;
+  categoryId: string;
+  defaultPrice: number;
+  estimatedDurationMinutes: number;
+  loyaltyEligible: boolean;
+  canBeReward: boolean;
+  maxDiscountPercent: number;
+  active: boolean;
+  category?: ServiceCategory;
+}
+
+export interface ServiceOrderItem {
+  id?: string;
+  serviceId: string;
+  originalPrice: number;
+  adjustedPrice: number;
+  discount: number;
+  quantity: number;
+  employeeId?: string;
+  service: Service;
+}
+
+export interface ServiceOrder {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  vehicleId: string;
+  originalPrice: number;
+  adjustedPrice: number;
+  discountAmount: number;
+  discountJustification?: string;
+  finalTotal: number;
+  paymentMethod?: 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'FATURADO';
+  paymentStatus: 'PENDENTE' | 'PAGO' | 'PARCIAL' | 'CANCELADO';
+  employeeId?: string;
+  boxNumber?: number;
+  status: 'AGUARDANDO' | 'EM_AVALIACAO' | 'EM_LAVAGEM' | 'EM_DETALHAMENTO' | 'PRONTO' | 'ENTREGUE' | 'CANCELADO';
+  entryDate: string;
+  finishDate?: string;
+  notes?: string;
+  photos?: string;
+  whatsappStatus: 'NAO_ENVIADO' | 'ENVIADO' | 'FALHA';
+  printStatus: 'NAO_IMPRESSO' | 'IMPRESSO';
+  fiscalStatus: 'NAO_EMITIDO' | 'EMITIDO' | 'ISENTO';
+  customer: Customer;
+  vehicle: Vehicle;
+  employee?: User;
+  items: ServiceOrderItem[];
+  statusHistory?: {
+    id: string;
+    previousStatus?: string;
+    newStatus: string;
+    timestamp: string;
+    notes?: string;
+    changedBy?: { name: string };
+  }[];
+}
+
+export interface LoyaltyCycle {
+  id: string;
+  customerId: string;
+  vehicleId?: string;
+  cycleNumber: number;
+  targetCount: number;
+  validDays: number;
+  currentCount: number;
+  status: 'ACTIVE' | 'COMPLETED' | 'EXPIRED';
+  startDate: string;
+  expirationDate: string;
+  customer?: Customer;
+  vehicle?: Vehicle;
+  transactions?: {
+    id: string;
+    pointsAdded: number;
+    type: string;
+    notes?: string;
+    createdAt: string;
+  }[];
+}
+
+export interface LoyaltyReward {
+  id: string;
+  customerId: string;
+  rewardType: string;
+  isRedeemed: boolean;
+  redeemedAt?: string;
+  orderId?: string;
+  generatedAt: string;
+  customer?: Customer;
+}
+
+export interface Appointment {
+  id: string;
+  customerId: string;
+  vehicleId: string;
+  serviceId: string;
+  scheduledAt: string;
+  estimatedDuration: number;
+  boxNumber?: number;
+  status: 'AGENDADO' | 'CONFIRMADO' | 'CANCELADO' | 'CONCLUIDO';
+  notes?: string;
+  customer: Customer;
+  vehicle: Vehicle;
+  service: Service;
+}
+
+export interface BiReportOrder {
+  id: string;
+  orderNumber: string;
+  entryDate: string;
+  customerName: string;
+  customerPhone?: string;
+  plate: string;
+  vehicleModel: string;
+  services: string;
+  originalPrice: number;
+  discountAmount: number;
+  finalTotal: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  status: string;
+}
+
+export interface BiReportData {
+  period: string;
+  startDate?: string;
+  endDate?: string;
+  summary: {
+    totalOrders: number;
+    grossRevenue: number;
+    totalDiscounts: number;
+    netRevenue: number;
+    paidRevenue: number;
+    pendingRevenue: number;
+    ticketMedio: number;
+  };
+  paymentMethods: Record<string, number>;
+  topServices: { name: string; count: number; revenue: number }[];
+  statusCounts: Record<string, number>;
+  timelineData: { date: string; revenue: number; count: number }[];
+  orders?: BiReportOrder[];
+}
+
+export interface ExpenseCategory {
+  id: string;
+  label: string;
+  type: 'EXPENSE' | 'REVENUE';
+  icon: string;
+  color: string;
+}
+
+export interface Expense {
+  id: string;
+  description: string;
+  category: string;
+  amount: number;
+  dueDate: string;
+  paymentDate?: string | null;
+  status: 'PAGO' | 'PENDENTE';
+  paymentMethod?: string | null;
+  recipientOrSupplier?: string | null;
+  notes?: string | null;
+  createdById?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface FinancialSummary {
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  revenue: {
+    totalRevenue: number;
+    totalRevenuePaid: number;
+    totalRevenuePending: number;
+    osRevenuePaid: number;
+    osRevenuePending: number;
+    totalOsRevenue: number;
+    manualRevenuePaid: number;
+    manualRevenuePending: number;
+    serviceOrdersCount: number;
+  };
+  expenses: {
+    totalExpenses: number;
+    paidExpenses: number;
+    pendingExpenses: number;
+    expensesCount: number;
+    pendingCount: number;
+  };
+  cashBalance: {
+    netCashRealized: number;
+    netCashProjected: number;
+    profitMargin: number;
+    status: 'LUCRO' | 'PREJUIZO';
+  };
+  categoryBreakdown: {
+    categoryId: string;
+    label: string;
+    icon: string;
+    color: string;
+    total: number;
+    paid: number;
+    pending: number;
+    count: number;
+    percentage: number;
+  }[];
+  dailyTimeline: {
+    date: string;
+    revenue: number;
+    expense: number;
+    balance: number;
+  }[];
+}
+
+export interface CorporateCustomerOrder {
+  id: string;
+  orderNumber: string;
+  entryDate: string;
+  finishDate?: string | null;
+  finalTotal: number;
+  paymentMethod?: string | null;
+  paymentStatus: 'PENDENTE' | 'PAGO' | 'PARCIAL' | 'CANCELADO';
+  status: string;
+  notes?: string | null;
+  vehicle: {
+    id: string;
+    plate: string;
+    brand: string;
+    model: string;
+    color: string;
+  };
+  items: {
+    id: string;
+    quantity: number;
+    adjustedPrice: number;
+    service: {
+      id: string;
+      name: string;
+    };
+  }[];
+}
+
+export interface CorporateCustomerSummary {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  whatsapp: string;
+  email?: string | null;
+  document?: string | null;
+  address?: string | null;
+  notes?: string | null;
+  vehiclesCount: number;
+  vehicles: Vehicle[];
+  totalPending: number;
+  totalPaid: number;
+  totalBilled: number;
+  pendingCount: number;
+  paidCount: number;
+  ordersCount: number;
+  orders: CorporateCustomerOrder[];
+}
+
+export interface CorporateBillingResponse {
+  summary: {
+    companiesCount: number;
+    companiesWithPendingCount: number;
+    totalPendingAmount: number;
+    totalPaidAmount: number;
+    totalBilledAmount: number;
+    pendingOrdersCount: number;
+  };
+  companies: CorporateCustomerSummary[];
+}

@@ -1,0 +1,129 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-black: #050505;
+  --brand-graphite: #151515;
+  --brand-gold: #D99A00;
+  --brand-gold-bright: #F2B705;
+  --brand-gold-dark: #8C6200;
+  --brand-white: #F5F5F5;
+  --brand-gray: #BFC0C2;
+  --color-success: #22A06B;
+  --color-error: #D64545;
+  --color-warning: #E39A20;
+  --color-info: #6E7B8B;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0e0e0e;
+}
+::-webkit-scrollbar-thumb {
+  background: #353534;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d99a00;
+}
+
+/* Material Symbols configuration */
+.material-symbols-outlined {
+  font-variation-settings:
+    'FILL' 0,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.material-symbols-outlined.fill {
+  font-variation-settings:
+    'FILL' 1,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
+}
+
+/* Print Specific Styles */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  /* 1. Recibo Térmico 80mm (se ativo na página) */
+  body:has(#thermal-receipt-area) * {
+    visibility: hidden;
+  }
+  body:has(#thermal-receipt-area) #thermal-receipt-area,
+  body:has(#thermal-receipt-area) #thermal-receipt-area * {
+    visibility: visible;
+  }
+  #thermal-receipt-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    margin: 0;
+    padding: 2mm;
+    background: white !important;
+    color: black !important;
+    font-family: 'Courier New', Courier, monospace !important;
+    font-size: 11px !important;
+  }
+
+  /* 2. Relatório de BI / Gerencial A4 (se ativo na página) */
+  body:has(#printable-report) * {
+    visibility: hidden;
+  }
+  body:has(#printable-report) #printable-report,
+  body:has(#printable-report) #printable-report * {
+    visibility: visible;
+  }
+  #printable-report {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 8mm !important;
+    margin: 0 !important;
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  /* 3. Relatório Financeiro e Fluxo de Caixa A4 (se ativo na página) */
+  body:has(#printable-financial-report) * {
+    visibility: hidden;
+  }
+  body:has(#printable-financial-report) #printable-financial-report,
+  body:has(#printable-financial-report) #printable-financial-report * {
+    visibility: visible;
+  }
+  #printable-financial-report {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 8mm !important;
+    margin: 0 !important;
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  @page {
+    size: auto;
+    margin: 8mm;
+  }
+}
