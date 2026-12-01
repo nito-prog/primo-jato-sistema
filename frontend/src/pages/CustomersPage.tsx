@@ -20,6 +20,14 @@ export const CustomersPage: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [privacyConsent, setPrivacyConsent] = useState(true);
 
+  // Optional vehicle fields inside New Customer modal
+  const [vehPlate, setVehPlate] = useState('');
+  const [vehBrand, setVehBrand] = useState('');
+  const [vehModel, setVehModel] = useState('');
+  const [vehColor, setVehColor] = useState('');
+  const [vehYear, setVehYear] = useState<string>(String(new Date().getFullYear()));
+  const [vehNotes, setVehNotes] = useState('');
+
   // Edit customer form state
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [editName, setEditName] = useState('');
@@ -41,7 +49,8 @@ export const CustomersPage: React.FC = () => {
     try {
       setLoading(true);
       const res = await apiRequest<{ data: Customer[] }>(
-        `/customers?search=${encodeURIComponent(searchTerm)}&limit=100`
+        `/customers?search=${encodeURIComponent(searchTerm)}&limit=100`,
+        { forceRefresh: true }
       );
       setCustomers(res.data);
     } catch (err) {
@@ -52,8 +61,11 @@ export const CustomersPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCustomers();
-  }, []);
+    const timer = setTimeout(() => {
+      fetchCustomers(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,8 +74,17 @@ export const CustomersPage: React.FC = () => {
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    const hasVehicleData =
+      vehPlate.trim() || vehBrand.trim() || vehModel.trim() || vehColor.trim();
+    if (hasVehicleData) {
+      if (!vehPlate.trim() || !vehBrand.trim() || !vehModel.trim() || !vehColor.trim()) {
+        alert('Para cadastrar o veículo junto com o cliente, preencha Placa, Marca, Modelo e Cor.');
+        return;
+      }
+    }
+
     try {
-      await apiRequest('/customers', {
+      const createdCustomer = await apiRequest<Customer>('/customers', {
         method: 'POST',
         body: JSON.stringify({
           name,
@@ -76,6 +97,28 @@ export const CustomersPage: React.FC = () => {
           privacyConsent,
         }),
       });
+
+      if (hasVehicleData && createdCustomer?.id) {
+        try {
+          await apiRequest('/vehicles', {
+            method: 'POST',
+            body: JSON.stringify({
+              customerId: createdCustomer.id,
+              plate: vehPlate.trim().toUpperCase(),
+              brand: vehBrand.trim(),
+              model: vehModel.trim(),
+              color: vehColor.trim(),
+              year: vehYear ? Number(vehYear) : undefined,
+              notes: vehNotes.trim() || undefined,
+            }),
+          });
+        } catch (vehErr: any) {
+          alert(
+            `Cliente cadastrado com sucesso, mas houve um erro ao cadastrar o veículo: ${vehErr.message}`
+          );
+        }
+      }
+
       setShowModal(false);
       setName('');
       setPhone('');
@@ -84,7 +127,13 @@ export const CustomersPage: React.FC = () => {
       setDocument('');
       setAddress('');
       setNotes('');
-      fetchCustomers();
+      setVehPlate('');
+      setVehBrand('');
+      setVehModel('');
+      setVehColor('');
+      setVehYear(String(new Date().getFullYear()));
+      setVehNotes('');
+      fetchCustomers(search);
     } catch (err: any) {
       alert(err.message || 'Erro ao cadastrar cliente');
     }
@@ -322,8 +371,8 @@ export const CustomersPage: React.FC = () => {
       {/* New Customer Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-          <div className="bg-surface-container border border-main-gold/50 rounded-xl max-w-lg w-full overflow-hidden shadow-2xl animate-fade-in">
-            <div className="p-4 border-b border-surface-container-highest flex justify-between items-center bg-surface-container-high">
+          <div className="bg-surface-container border border-main-gold/50 rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl animate-fade-in">
+            <div className="p-4 border-b border-surface-container-highest flex justify-between items-center bg-surface-container-high sticky top-0 z-10">
               <h3 className="font-headline font-bold text-brand-white text-base flex items-center gap-2">
                 <span className="material-symbols-outlined text-main-gold">person_add</span>
                 <span>Cadastrar Novo Cliente</span>
@@ -413,6 +462,91 @@ export const CustomersPage: React.FC = () => {
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold resize-none"
                 />
+              </div>
+
+              {/* Dados do Veículo (Opcional) */}
+              <div className="pt-3 mt-2 border-t border-surface-container-highest space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-headline font-bold text-xs text-main-gold uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-base">directions_car</span>
+                    <span>Dados do Veículo (Opcional)</span>
+                  </h4>
+                  <span className="text-[10px] text-outline">
+                    Preencha para já vincular o carro ao cliente
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">
+                      Placa (Antiga ou Mercosul)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="BRA2E19 ou ABC-1234"
+                      value={vehPlate}
+                      onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">Marca</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: BMW, Audi, Toyota"
+                      value={vehBrand}
+                      onChange={(e) => setVehBrand(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">Modelo</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: 320i M Sport, Corolla"
+                      value={vehModel}
+                      onChange={(e) => setVehModel(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">
+                      Cor Predominante
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Preto Safira, Prata"
+                      value={vehColor}
+                      onChange={(e) => setVehColor(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">Ano</label>
+                    <input
+                      type="number"
+                      placeholder="2024"
+                      value={vehYear}
+                      onChange={(e) => setVehYear(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">
+                      Obs. do Veículo
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Riscos, película..."
+                      value={vehNotes}
+                      onChange={(e) => setVehNotes(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center gap-2 pt-2">

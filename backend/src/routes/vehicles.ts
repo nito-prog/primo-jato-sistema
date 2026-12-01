@@ -42,11 +42,11 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
     if (search) {
       const cleanPlate = normalizePlate(search);
       where.OR = [
-        { plate: { contains: cleanPlate } },
-        { brand: { contains: search } },
-        { model: { contains: search } },
-        { color: { contains: search } },
-        { customer: { name: { contains: search } } },
+        { plate: { contains: cleanPlate || search, mode: 'insensitive' } },
+        { brand: { contains: search, mode: 'insensitive' } },
+        { model: { contains: search, mode: 'insensitive' } },
+        { color: { contains: search, mode: 'insensitive' } },
+        { customer: { name: { contains: search, mode: 'insensitive' } } },
       ];
     }
 

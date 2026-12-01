@@ -28,13 +28,25 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
 
     const where: any = {};
     if (search) {
+      const cleanPlateSearch = search.replace(/[^A-Za-z0-9]/g, '');
       where.OR = [
-        { name: { contains: search } },
-        { phone: { contains: search } },
-        { whatsapp: { contains: search } },
-        { document: { contains: search } },
-        { code: { contains: search } },
-        { vehicles: { some: { plate: { contains: search.toUpperCase() } } } },
+        { name: { contains: search, mode: 'insensitive' } },
+        { phone: { contains: search, mode: 'insensitive' } },
+        { whatsapp: { contains: search, mode: 'insensitive' } },
+        { document: { contains: search, mode: 'insensitive' } },
+        { code: { contains: search, mode: 'insensitive' } },
+        {
+          vehicles: {
+            some: {
+              deletedAt: null,
+              OR: [
+                { plate: { contains: cleanPlateSearch || search, mode: 'insensitive' } },
+                { brand: { contains: search, mode: 'insensitive' } },
+                { model: { contains: search, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
       ];
     }
 

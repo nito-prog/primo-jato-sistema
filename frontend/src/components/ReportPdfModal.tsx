@@ -37,9 +37,9 @@ export const ReportPdfModal: React.FC<ReportPdfModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto print-modal-reset">
       {/* Container do Modal */}
-      <div className="bg-surface-container border border-surface-container-highest rounded-2xl max-w-4xl w-full flex flex-col max-h-[95vh] shadow-2xl overflow-hidden my-auto">
+      <div className="bg-surface-container border border-surface-container-highest rounded-2xl max-w-4xl w-full flex flex-col max-h-[95vh] shadow-2xl overflow-hidden my-auto print-modal-reset">
         {/* Barra Superior de Ações (não imprime) */}
         <div className="px-5 py-3.5 bg-surface-container-high border-b border-surface-container-highest flex flex-wrap items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-2">
@@ -83,11 +83,10 @@ export const ReportPdfModal: React.FC<ReportPdfModalProps> = ({
         </div>
 
         {/* Área de Visualização e Impressão (Folha A4 estilizada) */}
-        <div className="overflow-y-auto p-4 sm:p-6 bg-deep-black/60 flex justify-center">
+        <div className="overflow-y-auto p-4 sm:p-6 bg-deep-black/60 block print-modal-reset">
           <div
             id="printable-report"
-            className="bg-white text-black w-full max-w-[800px] p-8 sm:p-10 rounded-lg shadow-xl font-sans text-xs leading-normal"
-            style={{ minHeight: '1050px' }}
+            className="bg-white text-black w-full max-w-[800px] mx-auto p-8 sm:p-10 rounded-lg shadow-xl font-sans text-xs leading-normal"
           >
             {/* Cabeçalho da Empresa */}
             <div className="border-b-2 border-black pb-4 mb-5 flex justify-between items-start">
@@ -275,41 +274,11 @@ export const ReportPdfModal: React.FC<ReportPdfModalProps> = ({
             {/* Rodapé do Relatório */}
             <div className="border-t border-neutral-300 pt-3 mt-6 flex justify-between items-center text-[9px] text-neutral-500">
               <p>Documento de conferência e análise de gestão interna • Primo Jato Estética Automotiva</p>
-              <p>Página 1 de 1</p>
+              <p>Relatório Oficial</p>
             </div>
           </div>
         </div>
       </div>
-
-      {/* Regras CSS de Impressão A4 */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          .no-print {
-            display: none !important;
-          }
-          #printable-report, #printable-report * {
-            visibility: visible;
-          }
-          #printable-report {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100% !important;
-            max-width: 100% !important;
-            padding: 10mm !important;
-            margin: 0 !important;
-            box-shadow: none !important;
-            border-radius: 0 !important;
-          }
-          @page {
-            size: A4 portrait;
-            margin: 8mm;
-          }
-        }
-      `}</style>
     </div>
   );
 };

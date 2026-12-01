@@ -19,6 +19,8 @@ export const NewOrderPage: React.FC = () => {
   // Form states
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+  const [customerSearch, setCustomerSearch] = useState<string>('');
+  const [showCustomerSuggestions, setShowCustomerSuggestions] = useState<boolean>(false);
   const [plateSearch, setPlateSearch] = useState<string>('');
   const [selectedServices, setSelectedServices] = useState<
     { serviceId: string; quantity: number; originalPrice: number; adjustedPrice: number; discount: number }[]
@@ -81,6 +83,42 @@ export const NewOrderPage: React.FC = () => {
   // Selected customer vehicles
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
   const customerVehicles = selectedCustomer?.vehicles || [];
+
+  // Filtered customers for name / plate / phone search (case-insensitive)
+  const normalizedSearch = customerSearch.trim().toLowerCase();
+  const normalizedPlateSearch = normalizedSearch.replace(/[^a-z0-9]/g, '');
+  const filteredCustomers = normalizedSearch
+    ? customers.filter((c) => {
+        const matchName = c.name.toLowerCase().includes(normalizedSearch);
+        const matchCode = c.code.toLowerCase().includes(normalizedSearch);
+        const matchPhone = c.phone.toLowerCase().includes(normalizedSearch);
+        const matchVehicle = (c.vehicles || []).some(
+          (v) =>
+            v.plate.toLowerCase().includes(normalizedPlateSearch || normalizedSearch) ||
+            v.model.toLowerCase().includes(normalizedSearch) ||
+            v.brand.toLowerCase().includes(normalizedSearch)
+        );
+        return matchName || matchCode || matchPhone || matchVehicle;
+      })
+    : customers;
+
+  const handlePickCustomer = (c: Customer) => {
+    setSelectedCustomerId(c.id);
+    const matchedVeh = normalizedPlateSearch
+      ? (c.vehicles || []).find((v) =>
+          v.plate.toLowerCase().includes(normalizedPlateSearch)
+        )
+      : undefined;
+    if (matchedVeh) {
+      setSelectedVehicleId(matchedVeh.id);
+    } else if (c.vehicles && c.vehicles.length === 1) {
+      setSelectedVehicleId(c.vehicles[0].id);
+    } else {
+      setSelectedVehicleId('');
+    }
+    setCustomerSearch(`${c.code} • ${c.name}`);
+    setShowCustomerSuggestions(false);
+  };
 
   const handleToggleService = (service: Service) => {
     const existingIndex = selectedServices.findIndex((s) => s.serviceId === service.id);
@@ -323,22 +361,106 @@ export const NewOrderPage: React.FC = () => {
             ) : (
               /* Select Existing */
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+                <div className="relative">
                   <label className="text-[11px] font-semibold uppercase tracking-wider text-outline block mb-1.5">
-                    Selecione o Cliente
+                    Selecione o Cliente (Digite Nome ou Placa)
                   </label>
+                  <div className="relative mb-2">
+                    <span className="material-symbols-outlined text-outline text-base absolute left-3 top-1/2 -translate-y-1/2">
+                      search
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Digite nome do cliente, placa ou telefone..."
+                      value={customerSearch}
+                      onFocus={() => setShowCustomerSuggestions(true)}
+                      onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 180)}
+                      onChange={(e) => {
+                        setCustomerSearch(e.target.value);
+                        setShowCustomerSuggestions(true);
+                        if (!e.target.value.trim()) {
+                          setSelectedCustomerId('');
+                          setSelectedVehicleId('');
+                        }
+                      }}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg pl-9 pr-8 py-2 text-xs text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                    {customerSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerSearch('');
+                          setSelectedCustomerId('');
+                          setSelectedVehicleId('');
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-outline hover:text-brand-white"
+                        title="Limpar busca"
+                      >
+                        <span className="material-symbols-outlined text-sm">close</span>
+                      </button>
+                    )}
+
+                    {showCustomerSuggestions && customerSearch.trim().length > 0 && (
+                      <div className="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-graphite-black border border-main-gold/50 rounded-lg shadow-2xl divide-y divide-surface-container-highest">
+                        {filteredCustomers.length > 0 ? (
+                          filteredCustomers.slice(0, 15).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={() => handlePickCustomer(c)}
+                              className="w-full text-left px-3 py-2 hover:bg-surface-container transition flex flex-col gap-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-xs text-brand-white truncate">
+                                  {c.name}
+                                </span>
+                                <span className="font-mono text-[10px] text-main-gold shrink-0">
+                                  {c.code}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-brand-gray flex flex-wrap gap-x-2">
+                                <span>{c.phone}</span>
+                                {c.vehicles && c.vehicles.length > 0 && (
+                                  <span className="text-main-gold font-mono">
+                                    • Placas: {c.vehicles.map((v) => v.plate).join(', ')}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          ))
+                        ) : (
+                          <div className="px-3 py-2.5 text-[11px] text-outline italic">
+                            Nenhum cliente ou placa encontrado.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <select
                     value={selectedCustomerId}
                     onChange={(e) => {
-                      setSelectedCustomerId(e.target.value);
-                      setSelectedVehicleId('');
+                      const val = e.target.value;
+                      setSelectedCustomerId(val);
+                      const found = customers.find((c) => c.id === val);
+                      if (found) {
+                        setCustomerSearch(`${found.code} • ${found.name}`);
+                        setSelectedVehicleId(
+                          found.vehicles && found.vehicles.length === 1 ? found.vehicles[0].id : ''
+                        );
+                      } else {
+                        setSelectedVehicleId('');
+                      }
                     }}
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3.5 py-2 text-xs text-brand-white focus:border-main-gold"
                   >
                     <option value="">-- Escolha o Cliente --</option>
-                    {customers.map((c) => (
+                    {filteredCustomers.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} • {c.name} ({c.phone})
+                        {c.vehicles && c.vehicles.length > 0
+                          ? ` • ${c.vehicles.map((v) => v.plate).join(', ')}`
+                          : ''}
                       </option>
                     ))}
                   </select>

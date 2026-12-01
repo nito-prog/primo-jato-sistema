@@ -28,8 +28,8 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm overflow-y-auto print-modal-reset">
+      <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl my-8 print-modal-reset">
         {/* Modal Toolbar (no-print) */}
         <div className="no-print p-4 bg-surface-container-high border-b border-surface-container-highest flex flex-wrap justify-between items-center gap-3">
           <div className="flex items-center gap-2.5">
@@ -63,7 +63,7 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
         </div>
 
         {/* Printable A4 Area */}
-        <div className="p-6 bg-neutral-900/60 overflow-y-auto max-h-[75vh]">
+        <div className="p-6 bg-neutral-900/60 overflow-y-auto max-h-[75vh] print-modal-reset">
           <div
             id="printable-report"
             className="bg-white text-black p-8 rounded-lg shadow-lg max-w-3xl mx-auto space-y-6 font-sans text-xs"
