@@ -6,11 +6,70 @@ import { generateUniqueCustomerCode } from '../utils/codeGenerator';
 
 const router = Router();
 
-function isCorporateCustomer(customer: {
-  document?: string | null;
-  notes?: string | null;
-  serviceOrders?: { paymentMethod?: string | null }[];
-}): boolean {
+let billingTablesEnsured = false;
+async function ensureBillingTables() {
+  if (billingTablesEnsured) return;
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CorporateContract" (
+      "id" TEXT PRIMARY KEY,
+      "customerId" TEXT NOT NULL UNIQUE,
+      "isMonthlyFixed" BOOLEAN NOT NULL DEFAULT false,
+      "monthlyFee" DOUBLE PRECISION NOT NULL DEFAULT 0,
+      "billingDay" INTEGER NOT NULL DEFAULT 5,
+      "notes" TEXT,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CorporateWashLog" (
+      "id" TEXT PRIMARY KEY,
+      "customerId" TEXT NOT NULL,
+      "washDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "vehicleModel" TEXT NOT NULL,
+      "vehiclePlate" TEXT NOT NULL,
+      "serviceDescription" TEXT,
+      "notes" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CorporateMonthlyInvoice" (
+      "id" TEXT PRIMARY KEY,
+      "customerId" TEXT NOT NULL,
+      "year" INTEGER NOT NULL,
+      "month" INTEGER NOT NULL,
+      "amount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+      "status" TEXT NOT NULL DEFAULT 'PENDENTE',
+      "paymentMethod" TEXT,
+      "paidAt" TIMESTAMP(3),
+      "notes" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE ("customerId", "year", "month")
+    );
+  `);
+  billingTablesEnsured = true;
+}
+
+function parseLocalDate(val: string | Date): Date {
+  if (val instanceof Date) return val;
+  const trimmed = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0);
+  }
+  return new Date(trimmed);
+}
+
+function isCorporateCustomer(
+  customer: {
+    document?: string | null;
+    notes?: string | null;
+    serviceOrders?: { paymentMethod?: string | null }[];
+  },
+  hasContract?: boolean
+): boolean {
+  if (hasContract) return true;
   const cleanDoc = (customer.document || '').replace(/\D/g, '');
   const hasCnpj = cleanDoc.length === 14;
   const hasCorporateTag = (customer.notes || '').includes('[EMPRESA_FATURAR]');
@@ -20,13 +79,18 @@ function isCorporateCustomer(customer: {
   return hasCnpj || hasCorporateTag || hasFaturadoOrders;
 }
 
-// GET /api/billing/corporate - Lista empresas / clientes a faturar com resumo de O.S. e totais
+// GET /api/billing/corporate - Lista empresas / clientes a faturar com resumo de O.S., contrato mensal e lavagens
 router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
+    await ensureBillingTables();
+
     const search = String(req.query.search || '').trim().toLowerCase();
-    const statusFilter = String(req.query.status || 'ALL').toUpperCase(); // ALL, PENDENTE, PAGO
+    const statusFilter = String(req.query.status || 'ALL').toUpperCase();
     const startDate = req.query.startDate as string | undefined;
     const endDate = req.query.endDate as string | undefined;
+    const now = new Date();
+    const targetMonth = req.query.month ? parseInt(String(req.query.month), 10) : now.getMonth() + 1;
+    const targetYear = req.query.year ? parseInt(String(req.query.year), 10) : now.getFullYear();
 
     const orderWhere: any = {
       paymentMethod: 'FATURADO',
@@ -42,31 +106,64 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
       };
     }
 
-    const customers = await prisma.customer.findMany({
-      include: {
-        vehicles: {
-          where: { deletedAt: null },
-        },
-        serviceOrders: {
-          where: orderWhere,
-          orderBy: { entryDate: 'desc' },
-          include: {
-            vehicle: {
-              select: { id: true, plate: true, brand: true, model: true, color: true },
-            },
-            items: {
-              include: {
-                service: { select: { id: true, name: true } },
+    const [customers, contracts, washLogs, monthlyInvoices] = await Promise.all([
+      prisma.customer.findMany({
+        include: {
+          vehicles: {
+            where: { deletedAt: null },
+          },
+          serviceOrders: {
+            where: orderWhere,
+            orderBy: { entryDate: 'desc' },
+            include: {
+              vehicle: {
+                select: { id: true, plate: true, brand: true, model: true, color: true },
+              },
+              items: {
+                include: {
+                  service: { select: { id: true, name: true } },
+                },
               },
             },
           },
         },
-      },
-      orderBy: { name: 'asc' },
-    });
+        orderBy: { name: 'asc' },
+      }),
+      prisma.$queryRawUnsafe<any[]>(`SELECT * FROM "CorporateContract"`),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "CorporateWashLog" ORDER BY "washDate" DESC, "createdAt" DESC LIMIT 1000`
+      ),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "CorporateMonthlyInvoice" WHERE "year" = $1 AND "month" = $2`,
+        targetYear,
+        targetMonth
+      ),
+    ]);
+
+    const contractByCustomer = new Map<string, any>();
+    for (const c of contracts) contractByCustomer.set(c.customerId, c);
+
+    const washesByCustomer = new Map<string, any[]>();
+    for (const w of washLogs) {
+      const list = washesByCustomer.get(w.customerId) || [];
+      list.push({
+        id: w.id,
+        customerId: w.customerId,
+        washDate: w.washDate,
+        vehicleModel: w.vehicleModel,
+        vehiclePlate: w.vehiclePlate,
+        serviceDescription: w.serviceDescription,
+        notes: w.notes,
+        createdAt: w.createdAt,
+      });
+      washesByCustomer.set(w.customerId, list);
+    }
+
+    const invoiceByCustomer = new Map<string, any>();
+    for (const inv of monthlyInvoices) invoiceByCustomer.set(inv.customerId, inv);
 
     const corporateList = customers
-      .filter((c) => isCorporateCustomer(c))
+      .filter((c) => isCorporateCustomer(c, contractByCustomer.has(c.id)))
       .map((c) => {
         const orders = c.serviceOrders || [];
         const pendingOrders = orders.filter(
@@ -74,9 +171,44 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
         );
         const paidOrders = orders.filter((o) => o.paymentStatus === 'PAGO');
 
-        const totalPending = pendingOrders.reduce((sum, o) => sum + o.finalTotal, 0);
-        const totalPaid = paidOrders.reduce((sum, o) => sum + o.finalTotal, 0);
+        const rawContract = contractByCustomer.get(c.id);
+        const contract = rawContract
+          ? {
+              isMonthlyFixed: Boolean(rawContract.isMonthlyFixed),
+              monthlyFee: Number(rawContract.monthlyFee || 0),
+              billingDay: Number(rawContract.billingDay || 5),
+              notes: rawContract.notes || null,
+            }
+          : null;
+
+        const rawInvoice = invoiceByCustomer.get(c.id);
+        const monthlyInvoice =
+          contract?.isMonthlyFixed && contract.monthlyFee > 0
+            ? {
+                id: rawInvoice?.id || null,
+                year: targetYear,
+                month: targetMonth,
+                amount: rawInvoice ? Number(rawInvoice.amount) : contract.monthlyFee,
+                status: (rawInvoice?.status || 'PENDENTE') as 'PENDENTE' | 'PAGO',
+                paymentMethod: rawInvoice?.paymentMethod || null,
+                paidAt: rawInvoice?.paidAt || null,
+                notes: rawInvoice?.notes || null,
+              }
+            : null;
+
+        const ordersPendingTotal = pendingOrders.reduce((sum, o) => sum + o.finalTotal, 0);
+        const ordersPaidTotal = paidOrders.reduce((sum, o) => sum + o.finalTotal, 0);
+
+        const monthlyPending =
+          monthlyInvoice && monthlyInvoice.status !== 'PAGO' ? monthlyInvoice.amount : 0;
+        const monthlyPaid =
+          monthlyInvoice && monthlyInvoice.status === 'PAGO' ? monthlyInvoice.amount : 0;
+
+        const totalPending = ordersPendingTotal + monthlyPending;
+        const totalPaid = ordersPaidTotal + monthlyPaid;
         const totalBilled = totalPending + totalPaid;
+
+        const customerWashes = washesByCustomer.get(c.id) || [];
 
         return {
           id: c.id,
@@ -93,10 +225,13 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
           totalPending,
           totalPaid,
           totalBilled,
-          pendingCount: pendingOrders.length,
-          paidCount: paidOrders.length,
+          pendingCount: pendingOrders.length + (monthlyPending > 0 ? 1 : 0),
+          paidCount: paidOrders.length + (monthlyPaid > 0 ? 1 : 0),
           ordersCount: orders.length,
           orders,
+          contract,
+          monthlyInvoice,
+          washLogs: customerWashes,
         };
       })
       .filter((c) => {
@@ -107,7 +242,12 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
           const matchesPlate = c.vehicles.some((v) =>
             v.plate.toLowerCase().includes(search)
           );
-          if (!matchesName && !matchesDoc && !matchesCode && !matchesPlate) {
+          const matchesWashPlate = c.washLogs.some(
+            (w) =>
+              w.vehiclePlate.toLowerCase().includes(search) ||
+              w.vehicleModel.toLowerCase().includes(search)
+          );
+          if (!matchesName && !matchesDoc && !matchesCode && !matchesPlate && !matchesWashPlate) {
             return false;
           }
         }
@@ -124,6 +264,8 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
       totalPaidAmount: corporateList.reduce((sum, c) => sum + c.totalPaid, 0),
       totalBilledAmount: corporateList.reduce((sum, c) => sum + c.totalBilled, 0),
       pendingOrdersCount: corporateList.reduce((sum, c) => sum + c.pendingCount, 0),
+      month: targetMonth,
+      year: targetYear,
     };
 
     res.json({
@@ -138,6 +280,8 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
 // POST /api/billing/corporate - Cadastrar nova empresa / cliente a faturar
 router.post('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
+    await ensureBillingTables();
+
     const schema = z.object({
       name: z.string().trim().min(2, 'Razão social ou nome da empresa é obrigatório'),
       document: z.string().trim().optional().or(z.literal('')),
@@ -146,6 +290,9 @@ router.post('/corporate', authMiddleware, async (req: AuthenticatedRequest, res:
       email: z.string().trim().email('E-mail inválido').optional().or(z.literal('')),
       address: z.string().trim().optional().or(z.literal('')),
       notes: z.string().trim().optional().or(z.literal('')),
+      isMonthlyFixed: z.boolean().optional().default(false),
+      monthlyFee: z.coerce.number().nonnegative().optional().default(0),
+      billingDay: z.coerce.number().int().min(1).max(31).optional().default(5),
     });
 
     const data = schema.parse(req.body);
@@ -172,18 +319,229 @@ router.post('/corporate', authMiddleware, async (req: AuthenticatedRequest, res:
       },
     });
 
+    if (data.isMonthlyFixed) {
+      const contractId = `ctr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "CorporateContract" ("id", "customerId", "isMonthlyFixed", "monthlyFee", "billingDay", "notes", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        contractId,
+        company.id,
+        true,
+        data.monthlyFee,
+        data.billingDay,
+        data.notes || null,
+        new Date()
+      );
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: req.user?.id,
         action: 'CREATE_CORPORATE_CUSTOMER',
         resource: 'Customer',
         resourceId: company.id,
-        detailsJson: JSON.stringify({ name: company.name, code: company.code, document: company.document }),
+        detailsJson: JSON.stringify({
+          name: company.name,
+          code: company.code,
+          document: company.document,
+          isMonthlyFixed: data.isMonthlyFixed,
+          monthlyFee: data.monthlyFee,
+        }),
         ipAddress: req.ip || '127.0.0.1',
       },
     });
 
     res.status(201).json(company);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/billing/corporate/:customerId/contract - Configurar ou atualizar contrato de mensalidade fixa
+router.put('/corporate/:customerId/contract', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    await ensureBillingTables();
+    const customerId = String(req.params.customerId);
+    const data = z
+      .object({
+        isMonthlyFixed: z.boolean(),
+        monthlyFee: z.coerce.number().nonnegative(),
+        billingDay: z.coerce.number().int().min(1).max(31).default(5),
+        notes: z.string().nullable().optional(),
+      })
+      .parse(req.body);
+
+    const existing = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT "id" FROM "CorporateContract" WHERE "customerId" = $1`,
+      customerId
+    );
+
+    const now = new Date();
+    if (existing.length > 0) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE "CorporateContract" SET "isMonthlyFixed" = $1, "monthlyFee" = $2, "billingDay" = $3, "notes" = $4, "updatedAt" = $5 WHERE "customerId" = $6`,
+        data.isMonthlyFixed,
+        data.monthlyFee,
+        data.billingDay,
+        data.notes || null,
+        now,
+        customerId
+      );
+    } else {
+      const id = `ctr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "CorporateContract" ("id", "customerId", "isMonthlyFixed", "monthlyFee", "billingDay", "notes", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        id,
+        customerId,
+        data.isMonthlyFixed,
+        data.monthlyFee,
+        data.billingDay,
+        data.notes || null,
+        now
+      );
+    }
+
+    res.json({ success: true, message: 'Contrato mensal atualizado com sucesso!' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/billing/corporate/:customerId/monthly-pay - Quitar mensalidade fixa de um mês/ano
+router.post('/corporate/:customerId/monthly-pay', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    await ensureBillingTables();
+    const customerId = String(req.params.customerId);
+    const data = z
+      .object({
+        year: z.coerce.number().int().min(2020).max(2100),
+        month: z.coerce.number().int().min(1).max(12),
+        amount: z.coerce.number().positive(),
+        paymentMethod: z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO']).default('PIX'),
+        notes: z.string().nullable().optional(),
+      })
+      .parse(req.body);
+
+    const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+    if (!customer) {
+      res.status(404).json({ error: 'Empresa não encontrada' });
+      return;
+    }
+
+    const now = new Date();
+    const existingInv = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT "id" FROM "CorporateMonthlyInvoice" WHERE "customerId" = $1 AND "year" = $2 AND "month" = $3`,
+      customerId,
+      data.year,
+      data.month
+    );
+
+    if (existingInv.length > 0) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE "CorporateMonthlyInvoice" SET "amount" = $1, "status" = 'PAGO', "paymentMethod" = $2, "paidAt" = $3, "notes" = $4, "updatedAt" = $5 WHERE "id" = $6`,
+        data.amount,
+        data.paymentMethod,
+        now,
+        data.notes || null,
+        now,
+        existingInv[0].id
+      );
+    } else {
+      const id = `minv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "CorporateMonthlyInvoice" ("id", "customerId", "year", "month", "amount", "status", "paymentMethod", "paidAt", "notes", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, 'PAGO', $6, $7, $8, $9, $10)`,
+        id,
+        customerId,
+        data.year,
+        data.month,
+        data.amount,
+        data.paymentMethod,
+        now,
+        data.notes || null,
+        now,
+        now
+      );
+    }
+
+    const monthStr = String(data.month).padStart(2, '0');
+    await prisma.expense.create({
+      data: {
+        description: `Mensalidade Fixa ${monthStr}/${data.year} - ${customer.name}`,
+        category: 'RECEITA_AVULSA',
+        amount: data.amount,
+        dueDate: now,
+        paymentDate: now,
+        status: 'PAGO',
+        paymentMethod: data.paymentMethod,
+        recipientOrSupplier: customer.name,
+        notes: data.notes || 'Recebimento de contrato mensal corporativo',
+        createdById: req.user?.id || null,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Mensalidade ${monthStr}/${data.year} de ${customer.name} quitada com sucesso!`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/billing/corporate/:customerId/washes - Registrar carro lavado (data, modelo, placa)
+router.post('/corporate/:customerId/washes', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    await ensureBillingTables();
+    const customerId = String(req.params.customerId);
+    const data = z
+      .object({
+        washDate: z.string().min(1, 'Data é obrigatória'),
+        vehicleModel: z.string().trim().min(1, 'Modelo do carro é obrigatório'),
+        vehiclePlate: z.string().trim().min(4, 'Placa do carro é obrigatória'),
+        serviceDescription: z.string().trim().nullable().optional(),
+        notes: z.string().trim().nullable().optional(),
+      })
+      .parse(req.body);
+
+    const parsedDate = parseLocalDate(data.washDate);
+    const id = `wash_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "CorporateWashLog" ("id", "customerId", "washDate", "vehicleModel", "vehiclePlate", "serviceDescription", "notes", "createdAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      id,
+      customerId,
+      parsedDate,
+      data.vehicleModel,
+      data.vehiclePlate.toUpperCase(),
+      data.serviceDescription || 'Lavagem',
+      data.notes || null,
+      new Date()
+    );
+
+    res.status(201).json({
+      id,
+      customerId,
+      washDate: parsedDate,
+      vehicleModel: data.vehicleModel,
+      vehiclePlate: data.vehiclePlate.toUpperCase(),
+      serviceDescription: data.serviceDescription || 'Lavagem',
+      notes: data.notes || null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/billing/corporate/washes/:washId - Remover registro de carro lavado
+router.delete('/corporate/washes/:washId', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    await ensureBillingTables();
+    const washId = String(req.params.washId);
+    await prisma.$executeRawUnsafe(`DELETE FROM "CorporateWashLog" WHERE "id" = $1`, washId);
+    res.json({ success: true, message: 'Registro de lavagem removido.' });
   } catch (err) {
     next(err);
   }

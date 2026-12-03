@@ -21,7 +21,14 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
     ? company.orders.filter((o) => o.paymentStatus === 'PENDENTE' || o.paymentStatus === 'PARCIAL')
     : company.orders;
 
-  const totalAmount = ordersToShow.reduce((sum, o) => sum + o.finalTotal, 0);
+  const ordersTotal = ordersToShow.reduce((sum, o) => sum + o.finalTotal, 0);
+  const monthlyFeeToAdd =
+    company.contract?.isMonthlyFixed && company.monthlyInvoice
+      ? !onlyPending || company.monthlyInvoice.status !== 'PAGO'
+        ? company.monthlyInvoice.amount
+        : 0
+      : 0;
+  const totalAmount = ordersTotal + monthlyFeeToAdd;
 
   const handlePrint = () => {
     window.print();
@@ -120,9 +127,71 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
               </div>
             </div>
 
+            {/* Monthly Fixed Contract Box */}
+            {company.contract?.isMonthlyFixed && company.monthlyInvoice && (
+              <div className="bg-amber-50 border border-amber-300 rounded-lg p-3.5 flex justify-between items-center">
+                <div>
+                  <p className="text-[10px] font-bold uppercase text-amber-800">
+                    Contrato Valor Único Mensal — Competência{' '}
+                    {String(company.monthlyInvoice.month).padStart(2, '0')}/
+                    {company.monthlyInvoice.year}
+                  </p>
+                  <p className="text-[11px] text-neutral-700 mt-0.5">
+                    Mensalidade fixa acordada (independente da quantidade de lavagens). Status:{' '}
+                    <strong>
+                      {company.monthlyInvoice.status === 'PAGO' ? 'QUITADA' : 'EM ABERTO'}
+                    </strong>
+                  </p>
+                </div>
+                <span className="font-mono font-black text-base text-neutral-900">
+                  {formatCurrency(company.monthlyInvoice.amount)}
+                </span>
+              </div>
+            )}
+
+            {/* Washed Vehicles Log Table */}
+            {company.washLogs && company.washLogs.length > 0 && (
+              <div>
+                <p className="text-[10px] font-bold uppercase text-neutral-600 mb-1.5">
+                  Relação de Carros Lavados Registrados ({company.washLogs.length})
+                </p>
+                <table className="w-full text-left border-collapse border border-neutral-200">
+                  <thead>
+                    <tr className="bg-neutral-100 border-b border-neutral-300 text-[10px] uppercase text-neutral-600">
+                      <th className="p-2">Data</th>
+                      <th className="p-2">Modelo do Carro</th>
+                      <th className="p-2">Placa</th>
+                      <th className="p-2">Serviço / Observação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {company.washLogs.map((w) => (
+                      <tr key={w.id} className="text-[11px]">
+                        <td className="p-2 text-neutral-600 whitespace-nowrap">
+                          {new Date(w.washDate).toLocaleDateString('pt-BR')}
+                        </td>
+                        <td className="p-2 font-semibold text-neutral-900">{w.vehicleModel}</td>
+                        <td className="p-2 font-mono font-bold text-neutral-900">
+                          {w.vehiclePlate}
+                        </td>
+                        <td className="p-2 text-neutral-700">
+                          {w.serviceDescription || 'Lavagem'}
+                          {w.notes ? ` • ${w.notes}` : ''}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
             {/* Orders Table */}
-            <div>
-              <table className="w-full text-left border-collapse">
+            {(ordersToShow.length > 0 || !company.contract?.isMonthlyFixed) && (
+              <div>
+                <p className="text-[10px] font-bold uppercase text-neutral-600 mb-1.5">
+                  Ordens de Serviço Faturadas
+                </p>
+                <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b-2 border-neutral-300 text-[10px] uppercase text-neutral-600">
                     <th className="py-2 pr-2">O.S.</th>
@@ -179,7 +248,8 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
                   )}
                 </tbody>
               </table>
-            </div>
+              </div>
+            )}
 
             {/* Totals Footer */}
             <div className="border-t-2 border-neutral-800 pt-4 flex justify-between items-center">

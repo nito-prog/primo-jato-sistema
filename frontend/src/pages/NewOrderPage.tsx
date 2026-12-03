@@ -45,6 +45,14 @@ export const NewOrderPage: React.FC = () => {
   const [newVehicleBrand, setNewVehicleBrand] = useState('');
   const [newVehicleModel, setNewVehicleModel] = useState('');
   const [newVehicleColor, setNewVehicleColor] = useState('');
+  const [quickDuplicatePlate, setQuickDuplicatePlate] = useState<{
+    id: string;
+    plate: string;
+    brand: string;
+    model: string;
+    color: string;
+    customer: { id: string; code: string; name: string; phone: string };
+  } | null>(null);
 
   // Success modal
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
@@ -169,8 +177,25 @@ export const NewOrderPage: React.FC = () => {
       setErrorMsg('Preencha os campos obrigatórios do cliente e veículo.');
       return;
     }
+    const cleanPlate = newVehiclePlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
     try {
       setLoading(true);
+      setErrorMsg(null);
+      if (cleanPlate.length >= 7) {
+        const checkRes = await apiRequest<{ exists: boolean; vehicle?: any }>(
+          `/vehicles/check-plate/${encodeURIComponent(cleanPlate)}`,
+          { forceRefresh: true }
+        ).catch(() => ({ exists: false, vehicle: undefined }));
+        if (checkRes.exists && checkRes.vehicle) {
+          setQuickDuplicatePlate(checkRes.vehicle);
+          setErrorMsg(
+            `Placa ${checkRes.vehicle.plate} já cadastrada para ${checkRes.vehicle.customer.name} (${checkRes.vehicle.customer.code}).`
+          );
+          return;
+        }
+      }
+      setQuickDuplicatePlate(null);
+
       const customer = await apiRequest<Customer>('/customers', {
         method: 'POST',
         body: JSON.stringify({
@@ -337,7 +362,10 @@ export const NewOrderPage: React.FC = () => {
                       type="text"
                       placeholder="ABC1D23 ou ABC-1234"
                       value={newVehiclePlate}
-                      onChange={(e) => setNewVehiclePlate(e.target.value.toUpperCase())}
+                      onChange={(e) => {
+                        setNewVehiclePlate(e.target.value.toUpperCase());
+                        setQuickDuplicatePlate(null);
+                      }}
                       className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-xs text-brand-white font-mono uppercase"
                     />
                   </div>
@@ -354,14 +382,32 @@ export const NewOrderPage: React.FC = () => {
                     />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCreateQuickCustomer}
-                  disabled={loading}
-                  className="px-4 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-xs uppercase rounded mt-2"
-                >
-                  Salvar e Selecionar
-                </button>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={handleCreateQuickCustomer}
+                    disabled={loading}
+                    className="px-4 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-xs uppercase rounded"
+                  >
+                    Salvar e Selecionar
+                  </button>
+                  {quickDuplicatePlate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomerId(quickDuplicatePlate.customer.id);
+                        setSelectedVehicleId(quickDuplicatePlate.id);
+                        setCustomerSearch(`${quickDuplicatePlate.customer.name} (${quickDuplicatePlate.plate})`);
+                        setShowNewCustomerForm(false);
+                        setQuickDuplicatePlate(null);
+                        setErrorMsg(null);
+                      }}
+                      className="px-4 py-2 bg-surface-container-high hover:bg-surface-container-highest border border-main-gold/50 text-main-gold font-bold text-xs uppercase rounded"
+                    >
+                      Usar Cliente Existente ({quickDuplicatePlate.customer.name})
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               /* Select Existing */

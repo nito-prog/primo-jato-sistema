@@ -27,6 +27,15 @@ export const CustomersPage: React.FC = () => {
   const [vehColor, setVehColor] = useState('');
   const [vehYear, setVehYear] = useState<string>(String(new Date().getFullYear()));
   const [vehNotes, setVehNotes] = useState('');
+  const [duplicatePlateInfo, setDuplicatePlateInfo] = useState<{
+    id: string;
+    plate: string;
+    brand: string;
+    model: string;
+    color: string;
+    customer: { id: string; code: string; name: string; phone: string };
+  } | null>(null);
+  const [checkingPlate, setCheckingPlate] = useState(false);
 
   // Edit customer form state
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -67,6 +76,33 @@ export const CustomersPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [search]);
 
+  useEffect(() => {
+    const clean = vehPlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (!showModal || clean.length < 7) {
+      setDuplicatePlateInfo(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        setCheckingPlate(true);
+        const res = await apiRequest<{ exists: boolean; vehicle?: any }>(
+          `/vehicles/check-plate/${encodeURIComponent(clean)}`,
+          { forceRefresh: true }
+        );
+        if (res.exists && res.vehicle) {
+          setDuplicatePlateInfo(res.vehicle);
+        } else {
+          setDuplicatePlateInfo(null);
+        }
+      } catch {
+        setDuplicatePlateInfo(null);
+      } finally {
+        setCheckingPlate(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [vehPlate, showModal]);
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchCustomers(search);
@@ -74,6 +110,20 @@ export const CustomersPage: React.FC = () => {
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanPlate = vehPlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+
+    if (cleanPlate.length >= 7) {
+      const checkRes = await apiRequest<{ exists: boolean; vehicle?: any }>(
+        `/vehicles/check-plate/${encodeURIComponent(cleanPlate)}`,
+        { forceRefresh: true }
+      ).catch(() => ({ exists: false, vehicle: undefined }));
+
+      if (checkRes.exists && checkRes.vehicle) {
+        setDuplicatePlateInfo(checkRes.vehicle);
+        return;
+      }
+    }
+
     const hasVehicleData =
       vehPlate.trim() || vehBrand.trim() || vehModel.trim() || vehColor.trim();
     if (hasVehicleData) {
@@ -120,6 +170,7 @@ export const CustomersPage: React.FC = () => {
       }
 
       setShowModal(false);
+      setDuplicatePlateInfo(null);
       setName('');
       setPhone('');
       setWhatsapp('');
@@ -417,6 +468,51 @@ export const CustomersPage: React.FC = () => {
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
                   />
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -440,6 +536,51 @@ export const CustomersPage: React.FC = () => {
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
                   />
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -486,8 +627,17 @@ export const CustomersPage: React.FC = () => {
                       placeholder="BRA2E19 ou ABC-1234"
                       value={vehPlate}
                       onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
-                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
+                      className={`w-full bg-surface-container-lowest border rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none ${
+                        duplicatePlateInfo
+                          ? 'border-red-500 focus:border-red-400'
+                          : 'border-surface-container-highest focus:border-main-gold'
+                      }`}
                     />
+                    {checkingPlate && (
+                      <span className="text-[10px] text-main-gold mt-1 block">
+                        Verificando placa...
+                      </span>
+                    )}
                   </div>
                   <div>
                     <label className="text-outline font-semibold block mb-1">Marca</label>
@@ -547,6 +697,51 @@ export const CustomersPage: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 pt-2">
@@ -565,16 +760,24 @@ export const CustomersPage: React.FC = () => {
               <div className="pt-3 border-t border-surface-container-highest flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => {
+                    setShowModal(false);
+                    setDuplicatePlateInfo(null);
+                  }}
                   className="px-4 py-2 bg-surface-container hover:bg-surface-container-highest text-brand-white rounded text-xs font-semibold"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase rounded shadow-gold-glow text-xs"
+                  disabled={!!duplicatePlateInfo || checkingPlate}
+                  className={`px-5 py-2 font-bold uppercase rounded text-xs transition-all ${
+                    duplicatePlateInfo || checkingPlate
+                      ? 'bg-surface-container-highest text-outline cursor-not-allowed opacity-60'
+                      : 'bg-main-gold hover:bg-bright-gold text-deep-black shadow-gold-glow'
+                  }`}
                 >
-                  Salvar Cliente
+                  {duplicatePlateInfo ? 'Placa Já Cadastrada' : 'Salvar Cliente'}
                 </button>
               </div>
             </form>
@@ -628,6 +831,51 @@ export const CustomersPage: React.FC = () => {
                     <option value="BLOQUEADO">Bloqueado</option>
                   </select>
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -650,6 +898,51 @@ export const CustomersPage: React.FC = () => {
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
                   />
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -671,6 +964,51 @@ export const CustomersPage: React.FC = () => {
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
                   />
                 </div>
+
+                {duplicatePlateInfo && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 space-y-2 animate-fade-in">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-red-400 text-lg shrink-0 mt-0.5">
+                        warning
+                      </span>
+                      <div className="flex-1 text-xs">
+                        <p className="font-bold text-red-400 uppercase tracking-wide">
+                          Placa {duplicatePlateInfo.plate} já cadastrada no sistema!
+                        </p>
+                        <p className="text-brand-gray mt-1">
+                          Não é permitido cadastrar outro cliente com esta mesma placa. Veja o cliente vinculado:
+                        </p>
+                        <div className="mt-2 p-2.5 rounded bg-surface-container-lowest border border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                                {duplicatePlateInfo.customer.code}
+                              </span>
+                              <span className="font-bold text-brand-white text-xs">
+                                {duplicatePlateInfo.customer.name}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              Tel: {duplicatePlateInfo.customer.phone} • Veículo: {duplicatePlateInfo.brand} {duplicatePlateInfo.model} ({duplicatePlateInfo.color})
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowModal(false);
+                              setDuplicatePlateInfo(null);
+                              navigate(`/clientes/${duplicatePlateInfo.customer.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase flex items-center gap-1 shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            Ver Cliente
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>

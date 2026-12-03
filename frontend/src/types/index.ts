@@ -305,6 +305,35 @@ export interface CorporateCustomerOrder {
   }[];
 }
 
+export interface CorporateContract {
+  isMonthlyFixed: boolean;
+  monthlyFee: number;
+  billingDay: number;
+  notes?: string | null;
+}
+
+export interface CorporateMonthlyInvoice {
+  id?: string | null;
+  year: number;
+  month: number;
+  amount: number;
+  status: 'PENDENTE' | 'PAGO';
+  paymentMethod?: string | null;
+  paidAt?: string | null;
+  notes?: string | null;
+}
+
+export interface CorporateWashLog {
+  id: string;
+  customerId: string;
+  washDate: string;
+  vehicleModel: string;
+  vehiclePlate: string;
+  serviceDescription?: string | null;
+  notes?: string | null;
+  createdAt?: string;
+}
+
 export interface CorporateCustomerSummary {
   id: string;
   code: string;
@@ -324,6 +353,9 @@ export interface CorporateCustomerSummary {
   paidCount: number;
   ordersCount: number;
   orders: CorporateCustomerOrder[];
+  contract?: CorporateContract | null;
+  monthlyInvoice?: CorporateMonthlyInvoice | null;
+  washLogs?: CorporateWashLog[];
 }
 
 export interface CorporateBillingResponse {
@@ -334,6 +366,8 @@ export interface CorporateBillingResponse {
     totalPaidAmount: number;
     totalBilledAmount: number;
     pendingOrdersCount: number;
+    month?: number;
+    year?: number;
   };
   companies: CorporateCustomerSummary[];
 }

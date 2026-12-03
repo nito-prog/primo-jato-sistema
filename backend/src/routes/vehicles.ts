@@ -73,6 +73,41 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
   }
 });
 
+// Check if plate already exists and return linked customer
+router.get('/check-plate/:plate', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    const cleanPlate = normalizePlate(String(req.params.plate || ''));
+    if (cleanPlate.length < 7) {
+      res.json({ exists: false });
+      return;
+    }
+
+    const existing = await prisma.vehicle.findFirst({
+      where: { plate: cleanPlate, deletedAt: null },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            phone: true,
+            whatsapp: true,
+          },
+        },
+      },
+    });
+
+    if (existing) {
+      res.json({ exists: true, vehicle: existing });
+      return;
+    }
+
+    res.json({ exists: false });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Create vehicle
 router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
@@ -89,10 +124,18 @@ router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response
     // Check existing active vehicle with this plate
     const existing = await prisma.vehicle.findFirst({
       where: { plate: cleanPlate, deletedAt: null },
+      include: {
+        customer: {
+          select: { id: true, code: true, name: true, phone: true },
+        },
+      },
     });
 
     if (existing) {
-      res.status(400).json({ error: `Já existe um veículo cadastrado com a placa ${cleanPlate}` });
+      res.status(409).json({
+        error: `A placa ${cleanPlate} já está cadastrada para o cliente ${existing.customer.name} (${existing.customer.code}).`,
+        existingVehicle: existing,
+      });
       return;
     }
 

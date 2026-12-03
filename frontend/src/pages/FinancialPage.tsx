@@ -147,7 +147,17 @@ export const FinancialPage: React.FC = () => {
     setFormCategory(item.category);
     setFormDescription(item.description);
     setFormAmount(item.amount);
-    setFormDueDate(item.dueDate ? item.dueDate.split('T')[0] : new Date().toISOString().split('T')[0]);
+    if (item.dueDate) {
+      const d = new Date(item.dueDate);
+      setFormDueDate(
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      );
+    } else {
+      const d = new Date();
+      setFormDueDate(
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      );
+    }
     setFormStatus(item.status);
     setFormPaymentMethod(item.paymentMethod || 'PIX');
     setFormSupplier(item.recipientOrSupplier || '');

@@ -337,13 +337,23 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
   }
 });
 
+function parseLocalDate(val: string | Date): Date {
+  if (val instanceof Date) return val;
+  const trimmed = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0);
+  }
+  return new Date(trimmed);
+}
+
 // POST /api/expenses - Criar nova despesa ou receita avulsa
 router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const parsed = expenseSchema.parse(req.body);
-    const dueDate = new Date(parsed.dueDate);
+    const dueDate = parseLocalDate(parsed.dueDate);
     const paymentDate = parsed.paymentDate
-      ? new Date(parsed.paymentDate)
+      ? parseLocalDate(parsed.paymentDate)
       : parsed.status === 'PAGO'
       ? new Date()
       : null;
@@ -398,14 +408,12 @@ router.put('/:id', authMiddleware, async (req: AuthenticatedRequest, res: Respon
       return;
     }
 
-    const dueDate = new Date(parsed.dueDate);
+    const dueDate = parseLocalDate(parsed.dueDate);
     const paymentDate = parsed.paymentDate
-      ? new Date(parsed.paymentDate)
+      ? parseLocalDate(parsed.paymentDate)
       : parsed.status === 'PAGO' && !existing.paymentDate
       ? new Date()
-      : parsed.paymentDate
-      ? new Date(parsed.paymentDate)
-      : null;
+      : existing.paymentDate;
 
     const updated = await prisma.expense.update({
       where: { id },

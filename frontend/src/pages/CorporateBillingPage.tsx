@@ -6,6 +6,7 @@ import { formatCurrency } from '../utils/currency';
 import { CorporateInvoiceModal } from '../components/CorporateInvoiceModal';
 import { OrderEditModal } from '../components/OrderEditModal';
 import { OrderDeleteModal } from '../components/OrderDeleteModal';
+import { CurrencyInput } from '../components/CurrencyInput';
 
 export const CorporateBillingPage: React.FC = () => {
   const navigate = useNavigate();
@@ -27,6 +28,40 @@ export const CorporateBillingPage: React.FC = () => {
   const [compEmail, setCompEmail] = useState('');
   const [compAddress, setCompAddress] = useState('');
   const [compNotes, setCompNotes] = useState('');
+  const [compIsMonthlyFixed, setCompIsMonthlyFixed] = useState(false);
+  const [compMonthlyFee, setCompMonthlyFee] = useState<number>(0);
+  const [compBillingDay, setCompBillingDay] = useState<number>(5);
+
+  // Month/Year selector for monthly fixed contracts
+  const nowDate = new Date();
+  const [selectedMonth, setSelectedMonth] = useState<number>(nowDate.getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState<number>(nowDate.getFullYear());
+
+  // Contract modal (for existing company)
+  const [contractTargetCompany, setContractTargetCompany] = useState<CorporateCustomerSummary | null>(null);
+  const [ctrIsMonthlyFixed, setCtrIsMonthlyFixed] = useState(true);
+  const [ctrMonthlyFee, setCtrMonthlyFee] = useState<number>(0);
+  const [ctrBillingDay, setCtrBillingDay] = useState<number>(5);
+  const [ctrNotes, setCtrNotes] = useState('');
+  const [savingContract, setSavingContract] = useState(false);
+
+  // Monthly Pay modal
+  const [monthlyPayTarget, setMonthlyPayTarget] = useState<CorporateCustomerSummary | null>(null);
+  const [monthlyPayMethod, setMonthlyPayMethod] = useState<'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO'>('PIX');
+  const [monthlyPayNotes, setMonthlyPayNotes] = useState('');
+  const [savingMonthlyPay, setSavingMonthlyPay] = useState(false);
+
+  // Wash Log modal (Data, Modelo, Placa)
+  const [washTargetCompany, setWashTargetCompany] = useState<CorporateCustomerSummary | null>(null);
+  const [washDate, setWashDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [washModel, setWashModel] = useState('');
+  const [washPlate, setWashPlate] = useState('');
+  const [washService, setWashService] = useState('Lavagem');
+  const [washNotes, setWashNotes] = useState('');
+  const [savingWash, setSavingWash] = useState(false);
 
   // Settle modal
   const [settleTarget, setSettleTarget] = useState<{
@@ -61,11 +96,16 @@ export const CorporateBillingPage: React.FC = () => {
     setTimeout(() => setToast(null), 5000);
   };
 
-  const fetchCorporateBilling = async (s = search, st = statusFilter) => {
+  const fetchCorporateBilling = async (
+    s = search,
+    st = statusFilter,
+    m = selectedMonth,
+    y = selectedYear
+  ) => {
     try {
       setLoading(true);
       const res = await apiRequest<CorporateBillingResponse>(
-        `/billing/corporate?search=${encodeURIComponent(s)}&status=${st}`,
+        `/billing/corporate?search=${encodeURIComponent(s)}&status=${st}&month=${m}&year=${y}`,
         { forceRefresh: true }
       );
       setData(res);
@@ -86,8 +126,8 @@ export const CorporateBillingPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchCorporateBilling();
-  }, [statusFilter]);
+    fetchCorporateBilling(search, statusFilter, selectedMonth, selectedYear);
+  }, [statusFilter, selectedMonth, selectedYear]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +176,9 @@ export const CorporateBillingPage: React.FC = () => {
           email: compEmail,
           address: compAddress,
           notes: compNotes,
+          isMonthlyFixed: compIsMonthlyFixed,
+          monthlyFee: compIsMonthlyFixed ? compMonthlyFee : 0,
+          billingDay: compBillingDay,
         }),
       });
       setShowNewCompanyModal(false);
@@ -146,12 +189,120 @@ export const CorporateBillingPage: React.FC = () => {
       setCompEmail('');
       setCompAddress('');
       setCompNotes('');
+      setCompIsMonthlyFixed(false);
+      setCompMonthlyFee(0);
+      setCompBillingDay(5);
       showToast('Empresa / cliente a faturar cadastrado com sucesso!');
       fetchCorporateBilling();
     } catch (err: any) {
       showToast(err.message || 'Erro ao cadastrar empresa.', 'error');
     } finally {
       setSavingCompany(false);
+    }
+  };
+
+  const handleOpenContractModal = (company: CorporateCustomerSummary) => {
+    setContractTargetCompany(company);
+    setCtrIsMonthlyFixed(company.contract?.isMonthlyFixed ?? true);
+    setCtrMonthlyFee(company.contract?.monthlyFee ?? 0);
+    setCtrBillingDay(company.contract?.billingDay ?? 5);
+    setCtrNotes(company.contract?.notes ?? '');
+  };
+
+  const handleSaveContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contractTargetCompany) return;
+    try {
+      setSavingContract(true);
+      await apiRequest(`/billing/corporate/${contractTargetCompany.id}/contract`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          isMonthlyFixed: ctrIsMonthlyFixed,
+          monthlyFee: ctrIsMonthlyFixed ? ctrMonthlyFee : 0,
+          billingDay: ctrBillingDay,
+          notes: ctrNotes.trim() || null,
+        }),
+      });
+      showToast(`Contrato mensal de ${contractTargetCompany.name} atualizado!`);
+      setContractTargetCompany(null);
+      fetchCorporateBilling();
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao salvar contrato mensal.', 'error');
+    } finally {
+      setSavingContract(false);
+    }
+  };
+
+  const handleConfirmMonthlyPay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!monthlyPayTarget || !monthlyPayTarget.monthlyInvoice) return;
+    try {
+      setSavingMonthlyPay(true);
+      const res = await apiRequest<{ message: string }>(
+        `/billing/corporate/${monthlyPayTarget.id}/monthly-pay`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            year: selectedYear,
+            month: selectedMonth,
+            amount: monthlyPayTarget.monthlyInvoice.amount,
+            paymentMethod: monthlyPayMethod,
+            notes: monthlyPayNotes.trim() || null,
+          }),
+        }
+      );
+      showToast(res.message || 'Mensalidade quitada!');
+      setMonthlyPayTarget(null);
+      setMonthlyPayNotes('');
+      fetchCorporateBilling();
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao quitar mensalidade.', 'error');
+    } finally {
+      setSavingMonthlyPay(false);
+    }
+  };
+
+  const handleSaveWashLog = async (keepOpen: boolean) => {
+    if (!washTargetCompany) return;
+    if (!washDate || !washModel.trim() || !washPlate.trim()) {
+      showToast('Preencha Data, Modelo e Placa do carro lavado.', 'error');
+      return;
+    }
+    try {
+      setSavingWash(true);
+      await apiRequest(`/billing/corporate/${washTargetCompany.id}/washes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          washDate,
+          vehicleModel: washModel.trim(),
+          vehiclePlate: washPlate.trim().toUpperCase(),
+          serviceDescription: washService.trim() || 'Lavagem',
+          notes: washNotes.trim() || null,
+        }),
+      });
+      showToast(`Lavagem de ${washPlate.trim().toUpperCase()} (${washModel.trim()}) registrada!`);
+      setWashModel('');
+      setWashPlate('');
+      setWashNotes('');
+      if (!keepOpen) {
+        setWashTargetCompany(null);
+      }
+      fetchCorporateBilling();
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao registrar lavagem.', 'error');
+    } finally {
+      setSavingWash(false);
+    }
+  };
+
+  const handleDeleteWashLog = async (washId: string) => {
+    if (!window.confirm('Deseja remover este registro de carro lavado?')) return;
+    try {
+      await apiRequest(`/billing/corporate/washes/${washId}`, { method: 'DELETE' });
+      showToast('Registro de lavagem removido!');
+      fetchCorporateBilling();
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao remover registro.', 'error');
     }
   };
 
@@ -355,24 +506,54 @@ export const CorporateBillingPage: React.FC = () => {
           </button>
         </form>
 
-        <div className="flex items-center gap-1.5 bg-surface-container-lowest p-1 rounded-lg border border-surface-container-highest">
-          {[
-            { id: 'ALL', label: 'Todas' },
-            { id: 'PENDENTE', label: 'Com Pendências' },
-            { id: 'PAGO', label: 'Quitadas' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setStatusFilter(tab.id as any)}
-              className={`px-3 py-1.5 rounded text-xs font-semibold transition ${
-                statusFilter === tab.id
-                  ? 'bg-main-gold text-deep-black font-bold'
-                  : 'text-brand-gray hover:text-brand-white'
-              }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-surface-container-lowest px-2 py-1 rounded-lg border border-surface-container-highest text-xs">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(Number(e.target.value))}
+              className="bg-transparent text-brand-white font-semibold outline-none cursor-pointer"
             >
-              {tab.label}
-            </button>
-          ))}
+              {[
+                'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+                'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+              ].map((mName, idx) => (
+                <option key={idx + 1} value={idx + 1} className="bg-graphite-black text-brand-white">
+                  {mName}
+                </option>
+              ))}
+            </select>
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              className="bg-transparent text-main-gold font-mono font-bold outline-none cursor-pointer"
+            >
+              {[2024, 2025, 2026, 2027].map((y) => (
+                <option key={y} value={y} className="bg-graphite-black text-brand-white">
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-surface-container-lowest p-1 rounded-lg border border-surface-container-highest">
+            {[
+              { id: 'ALL', label: 'Todas' },
+              { id: 'PENDENTE', label: 'Com Pendências' },
+              { id: 'PAGO', label: 'Quitadas' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setStatusFilter(tab.id as any)}
+                className={`px-3 py-1.5 rounded text-xs font-semibold transition ${
+                  statusFilter === tab.id
+                    ? 'bg-main-gold text-deep-black font-bold'
+                    : 'text-brand-gray hover:text-brand-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -430,9 +611,14 @@ export const CorporateBillingPage: React.FC = () => {
                         <h3 className="font-headline font-bold text-base text-brand-white truncate">
                           {company.name}
                         </h3>
+                        {company.contract?.isMonthlyFixed && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-main-gold/15 text-main-gold border border-main-gold/40">
+                            Mensalista: {formatCurrency(company.contract.monthlyFee)}/mês
+                          </span>
+                        )}
                         {company.pendingCount > 0 ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-950/70 text-amber-400 border border-amber-700/60">
-                            {company.pendingCount} O.S. em aberto
+                            {company.pendingCount} pendência(s)
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-950/60 text-color-success border border-emerald-800/60">
@@ -482,6 +668,29 @@ export const CorporateBillingPage: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         onClick={() => {
+                          setWashTargetCompany(company);
+                          setWashModel('');
+                          setWashPlate('');
+                          setWashNotes('');
+                        }}
+                        className="px-3 py-1.5 bg-main-gold/15 hover:bg-main-gold hover:text-deep-black text-main-gold text-[11px] font-bold rounded-lg border border-main-gold/40 flex items-center gap-1 transition"
+                        title="Registrar carro lavado (Data, Modelo e Placa)"
+                      >
+                        <span className="material-symbols-outlined text-sm">local_car_wash</span>
+                        <span>+ Lavagem</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleOpenContractModal(company)}
+                        className="px-2.5 py-1.5 bg-surface-container hover:bg-surface-container-high text-brand-gray hover:text-main-gold text-[11px] font-semibold rounded-lg border border-surface-container-highest flex items-center gap-1 transition"
+                        title="Configurar valor único mensal (Mensalista)"
+                      >
+                        <span className="material-symbols-outlined text-sm">event_repeat</span>
+                        <span>Mensalidade</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
                           resetVehicleForm();
                           setVehicleTargetCompany(company);
                         }}
@@ -506,7 +715,7 @@ export const CorporateBillingPage: React.FC = () => {
                       <button
                         onClick={() => {
                           setInvoiceCompany(company);
-                          setInvoiceOnlyPending(company.pendingCount > 0);
+                          setInvoiceOnlyPending(false);
                         }}
                         className="px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-brand-white text-[11px] font-semibold rounded-lg border border-surface-container-highest flex items-center gap-1 transition"
                         title="Imprimir Fatura / Extrato PDF"
@@ -515,20 +724,20 @@ export const CorporateBillingPage: React.FC = () => {
                         <span>Fatura PDF</span>
                       </button>
 
-                      {company.pendingCount > 0 && (
+                      {pendingOrders.length > 0 && (
                         <button
                           onClick={() =>
                             setSettleTarget({
                               companyName: company.name,
                               orderIds: pendingOrders.map((o) => o.id),
-                              totalAmount: company.totalPending,
+                              totalAmount: pendingOrders.reduce((s, o) => s + o.finalTotal, 0),
                             })
                           }
                           className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-lg shadow flex items-center gap-1 transition"
                           title="Dar baixa em todas as O.S. em aberto desta empresa"
                         >
                           <span className="material-symbols-outlined text-sm">check_circle</span>
-                          <span>Quitar Tudo</span>
+                          <span>Quitar O.S.</span>
                         </button>
                       )}
 
@@ -556,6 +765,116 @@ export const CorporateBillingPage: React.FC = () => {
                 {/* Expanded Orders Table & Fleet */}
                 {isExpanded && (
                   <div className="border-t border-surface-container-highest bg-surface-container-lowest/60 p-4 space-y-3">
+                    {/* Contrato Mensal Fixo Banner (se habilitado) */}
+                    {company.contract?.isMonthlyFixed && company.monthlyInvoice && (
+                      <div className="p-3.5 rounded-xl border border-main-gold/40 bg-main-gold/5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-base text-main-gold">event_repeat</span>
+                            <span className="font-bold text-xs text-brand-white">
+                              Contrato Valor Único Mensal — Competência{' '}
+                              {String(selectedMonth).padStart(2, '0')}/{selectedYear}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                company.monthlyInvoice.status === 'PAGO'
+                                  ? 'bg-emerald-950/70 text-color-success border border-emerald-700/60'
+                                  : 'bg-amber-950/70 text-amber-400 border border-amber-700/60'
+                              }`}
+                            >
+                              {company.monthlyInvoice.status === 'PAGO' ? 'Mensalidade Quitada' : 'Mensalidade em Aberto'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-brand-gray">
+                            Valor único combinado: <strong className="text-main-gold font-mono">{formatCurrency(company.monthlyInvoice.amount)}</strong> • Vencimento todo dia {company.contract.billingDay}
+                            {company.monthlyInvoice.paidAt && (
+                              <span> • Pago em {new Date(company.monthlyInvoice.paidAt).toLocaleDateString('pt-BR')} ({company.monthlyInvoice.paymentMethod})</span>
+                            )}
+                          </p>
+                        </div>
+
+                        {company.monthlyInvoice.status !== 'PAGO' && (
+                          <button
+                            onClick={() => setMonthlyPayTarget(company)}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow flex items-center gap-1.5 transition"
+                          >
+                            <span className="material-symbols-outlined text-sm">payments</span>
+                            <span>Quitar Mensalidade ({formatCurrency(company.monthlyInvoice.amount)})</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Carros Lavados Registrados (Data, Modelo, Placa) */}
+                    <div className="bg-surface-container-low border border-surface-container-highest rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase text-main-gold tracking-wider flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-sm">local_car_wash</span>
+                          <span>Carros Lavados Registrados ({company.washLogs?.length || 0})</span>
+                        </span>
+                        <button
+                          onClick={() => {
+                            setWashTargetCompany(company);
+                            setWashModel('');
+                            setWashPlate('');
+                            setWashNotes('');
+                          }}
+                          className="text-[11px] font-bold text-main-gold hover:text-bright-gold flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-sm">add_circle</span>
+                          <span>Registrar Carro Lavado</span>
+                        </button>
+                      </div>
+
+                      {company.washLogs && company.washLogs.length > 0 ? (
+                        <div className="overflow-x-auto max-h-56 overflow-y-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="border-b border-surface-container-highest text-outline font-semibold uppercase text-[10px]">
+                              <tr>
+                                <th className="pb-1.5">Data</th>
+                                <th className="pb-1.5">Modelo do Carro</th>
+                                <th className="pb-1.5">Placa</th>
+                                <th className="pb-1.5">Serviço / Obs</th>
+                                <th className="pb-1.5 text-right">Remover</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-surface-container-highest/40">
+                              {company.washLogs.map((w) => (
+                                <tr key={w.id} className="hover:bg-surface-container/30">
+                                  <td className="py-1.5 text-brand-gray whitespace-nowrap text-[11px]">
+                                    {new Date(w.washDate).toLocaleDateString('pt-BR')}
+                                  </td>
+                                  <td className="py-1.5 font-medium text-brand-white">
+                                    {w.vehicleModel}
+                                  </td>
+                                  <td className="py-1.5 font-mono font-bold text-main-gold">
+                                    {w.vehiclePlate}
+                                  </td>
+                                  <td className="py-1.5 text-brand-gray text-[11px]">
+                                    {w.serviceDescription || 'Lavagem'}
+                                    {w.notes ? ` • ${w.notes}` : ''}
+                                  </td>
+                                  <td className="py-1.5 text-right">
+                                    <button
+                                      onClick={() => handleDeleteWashLog(w.id)}
+                                      className="p-1 text-red-400 hover:bg-red-950/50 rounded transition"
+                                      title="Remover registro"
+                                    >
+                                      <span className="material-symbols-outlined text-[14px]">delete</span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-outline italic">
+                          Nenhum carro lavado registrado manualmente ainda. Clique em &ldquo;+ Registrar Carro Lavado&rdquo; para lançar data, modelo e placa.
+                        </p>
+                      )}
+                    </div>
+
                     {/* Fleet Strip */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-surface-container-highest/60">
                       <div className="flex flex-wrap items-center gap-2">
@@ -872,6 +1191,46 @@ export const CorporateBillingPage: React.FC = () => {
                 />
               </div>
 
+              <div className="p-3 bg-surface-container-low border border-main-gold/30 rounded-xl space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer font-semibold text-main-gold">
+                  <input
+                    type="checkbox"
+                    checked={compIsMonthlyFixed}
+                    onChange={(e) => setCompIsMonthlyFixed(e.target.checked)}
+                    className="accent-main-gold"
+                  />
+                  <span>Contrato com Valor Único Mensal (Mensalidade Fixa)</span>
+                </label>
+                {compIsMonthlyFixed && (
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brand-white mb-1">
+                        Valor Único Mensal (R$)
+                      </label>
+                      <CurrencyInput
+                        value={compMonthlyFee}
+                        onChange={(val) => setCompMonthlyFee(val)}
+                        prefix="R$"
+                        className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-1.5 text-right font-mono font-bold text-main-gold outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brand-white mb-1">
+                        Dia de Vencimento
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={compBillingDay}
+                        onChange={(e) => setCompBillingDay(Math.min(31, Math.max(1, Number(e.target.value) || 5)))}
+                        className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-1.5 text-brand-white font-mono outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="pt-2 border-t border-surface-container-highest flex justify-end gap-2">
                 <button
                   type="button"
@@ -1149,6 +1508,349 @@ export const CorporateBillingPage: React.FC = () => {
                   className="px-5 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase rounded-lg shadow-gold-glow"
                 >
                   {savingVehicle ? 'Salvando...' : 'Salvar Carro'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Configurar Contrato Mensal Fixo */}
+      {contractTargetCompany && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+          <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="p-4 bg-surface-container-high border-b border-surface-container-highest flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-main-gold">event_repeat</span>
+                <div>
+                  <h3 className="font-headline font-bold text-sm text-brand-white">
+                    Contrato Valor Único Mensal
+                  </h3>
+                  <p className="text-[10px] text-main-gold font-semibold">
+                    {contractTargetCompany.code} • {contractTargetCompany.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setContractTargetCompany(null)}
+                className="text-brand-gray hover:text-brand-white"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveContract} className="p-5 space-y-4 text-xs">
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-surface-container-low border border-main-gold/30 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ctrIsMonthlyFixed}
+                  onChange={(e) => setCtrIsMonthlyFixed(e.target.checked)}
+                  className="accent-main-gold"
+                />
+                <div>
+                  <span className="font-bold text-brand-white block">
+                    Ativar Cobrança Mensal Fixa
+                  </span>
+                  <span className="text-[10px] text-brand-gray">
+                    O cliente paga o mesmo valor fechado por mês, lavando ou não os veículos.
+                  </span>
+                </div>
+              </label>
+
+              {ctrIsMonthlyFixed && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-brand-white mb-1">
+                      Valor Único Mensal (R$) *
+                    </label>
+                    <CurrencyInput
+                      value={ctrMonthlyFee}
+                      onChange={(val) => setCtrMonthlyFee(val)}
+                      prefix="R$"
+                      className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-right font-mono font-bold text-main-gold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-brand-white mb-1">
+                      Dia de Vencimento
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={ctrBillingDay}
+                      onChange={(e) => setCtrBillingDay(Math.min(31, Math.max(1, Number(e.target.value) || 5)))}
+                      className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white font-mono outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Observações do Contrato
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Frota de até 10 veículos, lavagem semanal..."
+                  value={ctrNotes}
+                  onChange={(e) => setCtrNotes(e.target.value)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white outline-none"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-surface-container-highest flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setContractTargetCompany(null)}
+                  className="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-brand-gray rounded-lg font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingContract}
+                  className="px-5 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase rounded-lg shadow-gold-glow"
+                >
+                  {savingContract ? 'Salvando...' : 'Salvar Contrato'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Quitar Mensalidade Fixa */}
+      {monthlyPayTarget && monthlyPayTarget.monthlyInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+          <div className="bg-graphite-black border border-emerald-500/50 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="p-4 bg-emerald-950/30 border-b border-emerald-900/40 flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-color-success">payments</span>
+                <h3 className="font-headline font-bold text-sm text-brand-white">
+                  Quitar Mensalidade ({String(selectedMonth).padStart(2, '0')}/{selectedYear})
+                </h3>
+              </div>
+              <button
+                onClick={() => setMonthlyPayTarget(null)}
+                className="text-brand-gray hover:text-brand-white"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmMonthlyPay} className="p-5 space-y-4 text-xs">
+              <div className="bg-surface-container-low border border-surface-container-highest p-3.5 rounded-xl space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-outline">Empresa:</span>
+                  <span className="font-bold text-brand-white">{monthlyPayTarget.name}</span>
+                </div>
+                <div className="flex justify-between pt-1 border-t border-surface-container-highest">
+                  <span className="text-outline font-bold">Valor da Mensalidade:</span>
+                  <span className="font-mono font-black text-base text-color-success">
+                    {formatCurrency(monthlyPayTarget.monthlyInvoice.amount)}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Forma de Recebimento
+                </label>
+                <select
+                  value={monthlyPayMethod}
+                  onChange={(e) => setMonthlyPayMethod(e.target.value as any)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white outline-none"
+                >
+                  <option value="PIX">PIX</option>
+                  <option value="CARTAO_CREDITO">Cartão de Crédito</option>
+                  <option value="CARTAO_DEBITO">Cartão de Débito</option>
+                  <option value="DINHEIRO">Dinheiro em Espécie</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Observação (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Pago via PIX ref. mensalidade"
+                  value={monthlyPayNotes}
+                  onChange={(e) => setMonthlyPayNotes(e.target.value)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white outline-none"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-surface-container-highest flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMonthlyPayTarget(null)}
+                  className="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-brand-gray rounded-lg font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMonthlyPay}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold uppercase rounded-lg shadow"
+                >
+                  {savingMonthlyPay ? 'Quitando...' : 'Confirmar Recebimento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Registrar Carro Lavado (Data, Modelo, Placa) */}
+      {washTargetCompany && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+          <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <div className="p-4 bg-surface-container-high border-b border-surface-container-highest flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-main-gold">local_car_wash</span>
+                <div>
+                  <h3 className="font-headline font-bold text-sm text-brand-white">
+                    Registrar Carro Lavado
+                  </h3>
+                  <p className="text-[10px] text-main-gold font-semibold">
+                    {washTargetCompany.code} • {washTargetCompany.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setWashTargetCompany(null)}
+                className="text-brand-gray hover:text-brand-white"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveWashLog(false);
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
+              {washTargetCompany.vehicles && washTargetCompany.vehicles.length > 0 && (
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-outline block mb-1.5">
+                    Atalho: Preencher com carro da frota
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {washTargetCompany.vehicles.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          setWashPlate(v.plate);
+                          setWashModel(`${v.brand} ${v.model}`.trim());
+                        }}
+                        className="px-2 py-1 rounded bg-surface-container hover:bg-main-gold/20 border border-surface-container-highest hover:border-main-gold/50 text-[11px] flex items-center gap-1 transition"
+                      >
+                        <span className="font-mono font-bold text-main-gold">{v.plate}</span>
+                        <span className="text-brand-gray">{v.model}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Data da Lavagem <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={washDate}
+                    onChange={(e) => setWashDate(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Placa do Carro <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ABC1D23"
+                    value={washPlate}
+                    onChange={(e) => setWashPlate(e.target.value.toUpperCase())}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white font-mono uppercase focus:border-main-gold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Modelo do Carro <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Renault Megane, Fiat Strada"
+                    value={washModel}
+                    onChange={(e) => setWashModel(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Serviço Realizado
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Lavagem Simples"
+                    value={washService}
+                    onChange={(e) => setWashService(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Observações (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Lavagem inclusa no pacote mensal"
+                  value={washNotes}
+                  onChange={(e) => setWashNotes(e.target.value)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white outline-none"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-surface-container-highest flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWashTargetCompany(null)}
+                  disabled={savingWash}
+                  className="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-brand-gray rounded-lg font-semibold"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingWash}
+                  onClick={() => handleSaveWashLog(true)}
+                  className="px-4 py-2 bg-surface-container-high hover:bg-surface-container text-main-gold border border-main-gold/40 font-bold rounded-lg flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-sm">add_circle</span>
+                  <span>{savingWash ? 'Salvando...' : 'Salvar e Incluir Outro'}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingWash}
+                  className="px-5 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase rounded-lg shadow-gold-glow"
+                >
+                  {savingWash ? 'Salvando...' : 'Salvar Lavagem'}
                 </button>
               </div>
             </form>
