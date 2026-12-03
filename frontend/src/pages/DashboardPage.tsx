@@ -17,15 +17,39 @@ import {
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
+  const [loyaltyOverview, setLoyaltyOverview] = useState<{
+    activeCycles: any[];
+    pendingRewards: any[];
+    recentTransactions: any[];
+  }>({ activeCycles: [], pendingRewards: [], recentTransactions: [] });
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedReceiptOrderId, setSelectedReceiptOrderId] = useState<string | null>(null);
   const [selectedWhatsAppOrderId, setSelectedWhatsAppOrderId] = useState<string | null>(null);
 
+  // Modais detalhados (apenas Faturamento Hoje e Fidelidade Ativa)
+  const [kpiDetailModal, setKpiDetailModal] = useState<'TODAY_REVENUE' | 'LOYALTY' | null>(null);
+  const [kpiSearch, setKpiSearch] = useState<string>('');
+  const [revenueTab, setRevenueTab] = useState<'ALL' | 'PAGO' | 'PENDENTE'>('ALL');
+  const [loyaltyTab, setLoyaltyTab] = useState<'CYCLES' | 'REWARDS' | 'HISTORY'>('CYCLES');
+
+  const openKpiModal = (type: 'TODAY_REVENUE' | 'LOYALTY') => {
+    setKpiDetailModal(type);
+    setKpiSearch('');
+    setRevenueTab('ALL');
+    setLoyaltyTab('CYCLES');
+  };
+
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const ordersData = await apiRequest<ServiceOrder[]>('/orders');
+      const [ordersData, loyaltyData] = await Promise.all([
+        apiRequest<ServiceOrder[]>('/orders'),
+        apiRequest<{ activeCycles: any[]; pendingRewards: any[]; recentTransactions: any[] }>(
+          '/loyalty/overview'
+        ).catch(() => ({ activeCycles: [], pendingRewards: [], recentTransactions: [] })),
+      ]);
       setOrders(ordersData);
+      setLoyaltyOverview(loyaltyData);
     } catch (err) {
       console.error('Erro ao carregar dados do dashboard:', err);
     } finally {
@@ -189,10 +213,20 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Card 2: Faturamento Hoje */}
-        <div className="bg-graphite-black border border-surface-container-highest p-4 rounded-xl relative overflow-hidden group hover:border-main-gold/40 transition">
+        <div
+          onClick={() => openKpiModal('TODAY_REVENUE')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openKpiModal('TODAY_REVENUE')}
+          title="Clique para ver o detalhamento do faturamento de hoje"
+          className="bg-graphite-black border border-surface-container-highest p-4 rounded-xl relative overflow-hidden group hover:border-main-gold hover:scale-[1.01] transition cursor-pointer"
+        >
           <div className="flex justify-between items-start">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-outline">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-outline flex items-center gap-1">
               Faturamento Hoje
+              <span className="material-symbols-outlined text-xs text-main-gold opacity-70 group-hover:opacity-100">
+                open_in_new
+              </span>
             </span>
             <div className="p-2 bg-surface-container rounded-lg border border-surface-container-highest text-bright-gold">
               <span className="material-symbols-outlined text-lg">payments</span>
@@ -243,10 +277,20 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Card 4: Índice de Fidelização */}
-        <div className="bg-graphite-black border border-surface-container-highest p-4 rounded-xl relative overflow-hidden group hover:border-main-gold/40 transition">
+        <div
+          onClick={() => openKpiModal('LOYALTY')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openKpiModal('LOYALTY')}
+          title="Clique para ver detalhes dos cartões fidelidade e prêmios"
+          className="bg-graphite-black border border-surface-container-highest p-4 rounded-xl relative overflow-hidden group hover:border-main-gold hover:scale-[1.01] transition cursor-pointer"
+        >
           <div className="flex justify-between items-start">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-outline">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-outline flex items-center gap-1">
               Fidelidade Ativa
+              <span className="material-symbols-outlined text-xs text-main-gold opacity-70 group-hover:opacity-100">
+                open_in_new
+              </span>
             </span>
             <div className="p-2 bg-surface-container rounded-lg border border-surface-container-highest text-main-gold">
               <span className="material-symbols-outlined text-lg">loyalty</span>
@@ -542,6 +586,477 @@ export const DashboardPage: React.FC = () => {
           onSent={() => fetchDashboardData()}
         />
       )}
+
+      {/* Modal Detalhado: Faturamento Hoje */}
+      {kpiDetailModal === 'TODAY_REVENUE' && (() => {
+        const q = kpiSearch.trim().toLowerCase();
+        const filteredToday = todayOrders.filter((o) => {
+          if (revenueTab !== 'ALL' && o.paymentStatus !== revenueTab) return false;
+          if (!q) return true;
+          return (
+            String(o.orderNumber).toLowerCase().includes(q) ||
+            (o.customer?.name || '').toLowerCase().includes(q) ||
+            (o.vehicle?.plate || '').toLowerCase().includes(q) ||
+            (o.vehicle?.model || '').toLowerCase().includes(q)
+          );
+        });
+        const totalFiltered = filteredToday.reduce((acc, o) => acc + o.finalTotal, 0);
+
+        return (
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-graphite-black border border-main-gold/50 rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-fade-in">
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-surface-container-highest bg-surface-container-high flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-2xl text-bright-gold">payments</span>
+                  <div>
+                    <h3 className="font-headline text-base sm:text-lg font-bold text-brand-white">
+                      Detalhamento — Faturamento Hoje
+                    </h3>
+                    <p className="text-[11px] text-brand-gray">
+                      Ordens de serviço registradas hoje ({new Date().toLocaleDateString('pt-BR')})
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setKpiDetailModal(null)}
+                  className="p-1.5 rounded-lg text-brand-gray hover:text-brand-white hover:bg-surface-container transition"
+                >
+                  <span className="material-symbols-outlined text-xl">close</span>
+                </button>
+              </div>
+
+              {/* Resumo */}
+              <div className="px-5 py-3 border-b border-surface-container-highest bg-surface-container/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Pago Hoje</span>
+                  <span className="font-bold text-sm text-color-success">
+                    {formatCurrency(todayRevenue)}
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">A Receber Hoje</span>
+                  <span className="font-bold text-sm text-amber-400">
+                    {formatCurrency(todayPendingRevenue)}
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Total Bruto do Dia</span>
+                  <span className="font-bold text-sm text-bright-gold">
+                    {formatCurrency(todayRevenue + todayPendingRevenue)}
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Ticket Médio</span>
+                  <span className="font-bold text-sm text-brand-white">
+                    {formatCurrency(todayTicketMedio)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filtros */}
+              <div className="px-5 py-3 border-b border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { id: 'ALL', label: `Todas (${todayOrders.length})` },
+                    { id: 'PAGO', label: `Pagas (${todayPaidOrders.length})` },
+                    { id: 'PENDENTE', label: `A Receber (${todayPendingOrders.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setRevenueTab(tab.id as any)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                        revenueTab === tab.id
+                          ? 'bg-main-gold text-deep-black'
+                          : 'bg-surface-container text-brand-gray hover:text-brand-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                  <span className="material-symbols-outlined text-outline text-base absolute left-2.5 top-1/2 -translate-y-1/2">
+                    search
+                  </span>
+                  <input
+                    type="text"
+                    value={kpiSearch}
+                    onChange={(e) => setKpiSearch(e.target.value)}
+                    placeholder="Buscar O.S., cliente ou placa..."
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg pl-8 pr-3 py-1.5 text-xs text-brand-white focus:outline-none focus:border-main-gold"
+                  />
+                </div>
+              </div>
+
+              {/* Lista */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-2">
+                {filteredToday.length === 0 ? (
+                  <div className="py-12 text-center text-brand-gray text-sm">
+                    <span className="material-symbols-outlined text-4xl text-outline block mb-2">
+                      receipt_long
+                    </span>
+                    Nenhuma ordem de serviço encontrada para hoje neste filtro.
+                  </div>
+                ) : (
+                  filteredToday.map((o) => {
+                    const statusMeta = getStatusBadge(o.status);
+                    return (
+                      <div
+                        key={o.id}
+                        className="p-3 rounded-lg bg-surface-container-lowest border border-surface-container-highest hover:border-main-gold/40 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-main-gold">
+                              O.S. #{o.orderNumber}
+                            </span>
+                            <span className={`text-[10px] px-2 py-0.5 rounded border font-semibold ${statusMeta.bg}`}>
+                              {statusMeta.label}
+                            </span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                                o.paymentStatus === 'PAGO'
+                                  ? 'bg-color-success/15 text-color-success'
+                                  : 'bg-amber-500/15 text-amber-400'
+                              }`}
+                            >
+                              {o.paymentStatus}
+                            </span>
+                            {o.paymentMethod && (
+                              <span className="text-[10px] text-outline">• {o.paymentMethod}</span>
+                            )}
+                          </div>
+                          <p className="text-xs sm:text-sm font-semibold text-brand-white mt-1 truncate">
+                            {o.customer?.name || 'Cliente'}
+                          </p>
+                          <p className="text-[11px] text-brand-gray truncate">
+                            {o.vehicle ? `${o.vehicle.plate} • ${o.vehicle.brand} ${o.vehicle.model}` : 'Sem veículo'}
+                            {o.items && o.items.length > 0
+                              ? ` • ${o.items.map((i) => i.service?.name).filter(Boolean).join(', ')}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span
+                            className={`font-headline font-bold text-sm sm:text-base ${
+                              o.paymentStatus === 'PAGO' ? 'text-color-success' : 'text-amber-400'
+                            }`}
+                          >
+                            {formatCurrency(o.finalTotal)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePayment(o)}
+                            className={`px-2.5 py-1 rounded text-[11px] font-bold transition ${
+                              o.paymentStatus === 'PAGO'
+                                ? 'bg-surface-container text-brand-gray hover:text-amber-400'
+                                : 'bg-color-success/15 hover:bg-color-success/25 text-color-success'
+                            }`}
+                            title="Alternar status de pagamento"
+                          >
+                            {o.paymentStatus === 'PAGO' ? 'Estornar' : 'Marcar Pago'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setKpiDetailModal(null);
+                              navigate(`/ordens/${o.id}`);
+                            }}
+                            className="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high text-main-gold border border-main-gold/30 text-[11px] font-semibold flex items-center gap-1"
+                          >
+                            <span className="material-symbols-outlined text-xs">open_in_new</span>
+                            Abrir
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-surface-container-highest bg-surface-container-high flex items-center justify-between text-xs">
+                <span className="text-brand-gray">
+                  Exibindo <strong className="text-brand-white">{filteredToday.length}</strong> O.S. • Total:{' '}
+                  <strong className="text-bright-gold">{formatCurrency(totalFiltered)}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setKpiDetailModal(null)}
+                  className="px-4 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest text-brand-white font-semibold"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal Detalhado: Fidelidade Ativa */}
+      {kpiDetailModal === 'LOYALTY' && (() => {
+        const q = kpiSearch.trim().toLowerCase();
+        const cycles = loyaltyOverview.activeCycles.filter((c) => {
+          if (!q) return true;
+          return (
+            (c.customer?.name || '').toLowerCase().includes(q) ||
+            (c.customer?.code || '').toLowerCase().includes(q) ||
+            (c.vehicle?.plate || '').toLowerCase().includes(q) ||
+            (c.vehicle?.model || '').toLowerCase().includes(q)
+          );
+        });
+        const rewards = loyaltyOverview.pendingRewards.filter((r) => {
+          if (!q) return true;
+          return (
+            (r.customer?.name || '').toLowerCase().includes(q) ||
+            (r.customer?.code || '').toLowerCase().includes(q)
+          );
+        });
+        const history = loyaltyOverview.recentTransactions.filter((t) => {
+          if (!q) return true;
+          return (
+            (t.cycle?.customer?.name || '').toLowerCase().includes(q) ||
+            (t.cycle?.vehicle?.plate || '').toLowerCase().includes(q) ||
+            (t.notes || '').toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-graphite-black border border-main-gold/50 rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-fade-in">
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-surface-container-highest bg-surface-container-high flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-2xl text-main-gold">loyalty</span>
+                  <div>
+                    <h3 className="font-headline text-base sm:text-lg font-bold text-brand-white">
+                      Detalhamento — Fidelidade Ativa
+                    </h3>
+                    <p className="text-[11px] text-brand-gray">
+                      Regra atual: 10 lavagens em até 60 dias = 1 Lavagem Simples Grátis
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setKpiDetailModal(null)}
+                  className="p-1.5 rounded-lg text-brand-gray hover:text-brand-white hover:bg-surface-container transition"
+                >
+                  <span className="material-symbols-outlined text-xl">close</span>
+                </button>
+              </div>
+
+              {/* Resumo */}
+              <div className="px-5 py-3 border-b border-surface-container-highest bg-surface-container/60 grid grid-cols-3 gap-3 text-xs">
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Cartões Ativos</span>
+                  <span className="font-bold text-sm text-main-gold">
+                    {loyaltyOverview.activeCycles.length} veículo(s)
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Prêmios a Resgatar</span>
+                  <span className="font-bold text-sm text-color-success">
+                    {loyaltyOverview.pendingRewards.length} prêmio(s)
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                  <span className="text-[10px] uppercase text-outline block">Movimentações Recentes</span>
+                  <span className="font-bold text-sm text-brand-white">
+                    {loyaltyOverview.recentTransactions.length} registro(s)
+                  </span>
+                </div>
+              </div>
+
+              {/* Tabs & Busca */}
+              <div className="px-5 py-3 border-b border-surface-container-highest flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { id: 'CYCLES', label: `Cartões Ativos (${cycles.length})` },
+                    { id: 'REWARDS', label: `Prêmios (${rewards.length})` },
+                    { id: 'HISTORY', label: `Histórico (${history.length})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setLoyaltyTab(tab.id as any)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                        loyaltyTab === tab.id
+                          ? 'bg-main-gold text-deep-black'
+                          : 'bg-surface-container text-brand-gray hover:text-brand-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                  <span className="material-symbols-outlined text-outline text-base absolute left-2.5 top-1/2 -translate-y-1/2">
+                    search
+                  </span>
+                  <input
+                    type="text"
+                    value={kpiSearch}
+                    onChange={(e) => setKpiSearch(e.target.value)}
+                    placeholder="Buscar cliente ou placa..."
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg pl-8 pr-3 py-1.5 text-xs text-brand-white focus:outline-none focus:border-main-gold"
+                  />
+                </div>
+              </div>
+
+              {/* Conteúdo */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-2">
+                {loyaltyTab === 'CYCLES' && (
+                  cycles.length === 0 ? (
+                    <div className="py-12 text-center text-brand-gray text-sm">
+                      Nenhum cartão fidelidade ativo encontrado.
+                    </div>
+                  ) : (
+                    cycles.map((c) => {
+                      const pct = Math.min(100, Math.round((c.currentCount / (c.targetCount || 10)) * 100));
+                      return (
+                        <div
+                          key={c.id}
+                          className="p-3 rounded-lg bg-surface-container-lowest border border-surface-container-highest flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-main-gold/15 text-main-gold font-bold">
+                                {c.customer?.code || 'CLI'}
+                              </span>
+                              <span className="text-xs sm:text-sm font-semibold text-brand-white truncate">
+                                {c.customer?.name || 'Cliente'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-brand-gray mt-0.5">
+                              {c.vehicle ? `${c.vehicle.plate} • ${c.vehicle.brand} ${c.vehicle.model}` : 'Veículo'} •
+                              Validade até {new Date(c.expirationDate).toLocaleDateString('pt-BR')}
+                            </p>
+                            <div className="mt-2 flex items-center gap-2">
+                              <div className="flex-1 h-2 bg-surface-container rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-main-gold rounded-full transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="text-[11px] font-bold text-main-gold shrink-0">
+                                {c.currentCount}/{c.targetCount || 10} lavagens
+                              </span>
+                            </div>
+                          </div>
+                          {c.customerId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setKpiDetailModal(null);
+                                navigate(`/clientes/${c.customerId}`);
+                              }}
+                              className="px-3 py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-main-gold border border-main-gold/30 text-[11px] font-semibold shrink-0"
+                            >
+                              Ver Cliente
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )
+                )}
+
+                {loyaltyTab === 'REWARDS' && (
+                  rewards.length === 0 ? (
+                    <div className="py-12 text-center text-brand-gray text-sm">
+                      Nenhum prêmio pendente de resgate no momento.
+                    </div>
+                  ) : (
+                    rewards.map((r) => (
+                      <div
+                        key={r.id}
+                        className="p-3 rounded-lg bg-color-success/5 border border-color-success/30 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="text-xs sm:text-sm font-bold text-brand-white">
+                            {r.customer?.name || 'Cliente'} ({r.customer?.code})
+                          </p>
+                          <p className="text-[11px] text-color-success mt-0.5">
+                            Lavagem Simples Grátis disponível • Gerado em{' '}
+                            {new Date(r.generatedAt).toLocaleDateString('pt-BR')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKpiDetailModal(null);
+                            navigate(`/clientes/${r.customerId}`);
+                          }}
+                          className="px-3 py-1.5 rounded bg-color-success text-deep-black text-[11px] font-bold uppercase"
+                        >
+                          Ver Cliente
+                        </button>
+                      </div>
+                    ))
+                  )
+                )}
+
+                {loyaltyTab === 'HISTORY' && (
+                  history.length === 0 ? (
+                    <div className="py-12 text-center text-brand-gray text-sm">
+                      Nenhuma movimentação de fidelidade registrada.
+                    </div>
+                  ) : (
+                    history.map((t) => (
+                      <div
+                        key={t.id}
+                        className="p-2.5 rounded-lg bg-surface-container-lowest border border-surface-container-highest flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-brand-white truncate">
+                            {t.cycle?.customer?.name || 'Cliente'} •{' '}
+                            <span className="font-mono text-main-gold">{t.cycle?.vehicle?.plate}</span>
+                          </p>
+                          <p className="text-[11px] text-brand-gray truncate">
+                            {t.notes || 'Ponto acumulado'}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="text-xs font-bold text-color-success">+{t.pointsAdded} pt</span>
+                          <p className="text-[10px] text-outline">
+                            {new Date(t.createdAt).toLocaleDateString('pt-BR')}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-surface-container-highest bg-surface-container-high flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKpiDetailModal(null);
+                    navigate('/fidelidade');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-main-gold/15 hover:bg-main-gold/25 text-main-gold font-semibold"
+                >
+                  Abrir Página de Fidelidade
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKpiDetailModal(null)}
+                  className="px-4 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest text-brand-white font-semibold"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

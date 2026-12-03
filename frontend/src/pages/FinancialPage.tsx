@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiRequest } from '../services/api';
 import { Expense, ExpenseCategory, FinancialSummary } from '../types';
 import { formatCurrency } from '../utils/currency';
@@ -36,6 +37,7 @@ const DEFAULT_CATEGORIES: ExpenseCategory[] = [
 ];
 
 export const FinancialPage: React.FC = () => {
+  const navigate = useNavigate();
   const currentDate = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(currentDate.getMonth() + 1); // 1 - 12
   const [selectedYear, setSelectedYear] = useState<number>(currentDate.getFullYear());
@@ -69,6 +71,19 @@ export const FinancialPage: React.FC = () => {
 
   // Modal de Exclusão
   const [deletingExpense, setDeletingExpense] = useState<Expense | null>(null);
+
+  // Modal de Detalhamento dos Cards KPI
+  const [detailBoxModal, setDetailBoxModal] = useState<
+    'REVENUE' | 'EXPENSES' | 'CASH_BALANCE' | 'PENDING' | null
+  >(null);
+  const [detailSearch, setDetailSearch] = useState<string>('');
+  const [detailSubFilter, setDetailSubFilter] = useState<'ALL' | 'IN' | 'OUT' | 'OS' | 'MANUAL'>('ALL');
+
+  const openDetailBox = (box: 'REVENUE' | 'EXPENSES' | 'CASH_BALANCE' | 'PENDING') => {
+    setDetailBoxModal(box);
+    setDetailSearch('');
+    setDetailSubFilter('ALL');
+  };
 
   // Carregar dados financeiros do mês
   const loadFinancialData = async () => {
@@ -414,7 +429,14 @@ export const FinancialPage: React.FC = () => {
       {/* CARDS DE KPIS FINANCEIROS (Resumo do Mês) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Faturamento (Receitas) */}
-        <div className="bg-graphite-black border border-surface-container-highest rounded-xl p-4 flex flex-col justify-between relative overflow-hidden">
+        <div
+          onClick={() => openDetailBox('REVENUE')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openDetailBox('REVENUE')}
+          title="Clique para ver todos os lançamentos de receitas e O.S."
+          className="bg-graphite-black border border-surface-container-highest hover:border-color-success/70 rounded-xl p-4 flex flex-col justify-between relative overflow-hidden cursor-pointer transition-all hover:scale-[1.01] hover:shadow-xl group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase font-bold tracking-wider text-color-success flex items-center gap-1.5">
               <span className="material-symbols-outlined text-base">trending_up</span>
@@ -443,12 +465,22 @@ export const FinancialPage: React.FC = () => {
 
           <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between">
             <span>OS de Serviços: {formatCurrency(summary?.revenue.totalOsRevenue || 0)}</span>
-            <span>{summary?.revenue.serviceOrdersCount || 0} OS</span>
+            <span className="flex items-center gap-1 group-hover:text-color-success transition-colors">
+              {summary?.revenue.serviceOrdersCount || 0} OS
+              <span className="material-symbols-outlined text-xs">open_in_new</span>
+            </span>
           </div>
         </div>
 
         {/* Card 2: Total Gasto (Despesas) */}
-        <div className="bg-graphite-black border border-surface-container-highest rounded-xl p-4 flex flex-col justify-between relative overflow-hidden">
+        <div
+          onClick={() => openDetailBox('EXPENSES')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openDetailBox('EXPENSES')}
+          title="Clique para ver todas as despesas detalhadas"
+          className="bg-graphite-black border border-surface-container-highest hover:border-color-error/70 rounded-xl p-4 flex flex-col justify-between relative overflow-hidden cursor-pointer transition-all hover:scale-[1.01] hover:shadow-xl group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase font-bold tracking-wider text-color-error flex items-center gap-1.5">
               <span className="material-symbols-outlined text-base">trending_down</span>
@@ -477,15 +509,24 @@ export const FinancialPage: React.FC = () => {
 
           <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between">
             <span>Total de Lançamentos:</span>
-            <span>{summary?.expenses.expensesCount || 0} contas</span>
+            <span className="flex items-center gap-1 group-hover:text-color-error transition-colors">
+              {summary?.expenses.expensesCount || 0} contas
+              <span className="material-symbols-outlined text-xs">open_in_new</span>
+            </span>
           </div>
         </div>
 
         {/* Card 3: SOBRA DE CAIXA (Resultado / Lucro da Empresa) - DESTAQUE */}
-        <div className={`bg-graphite-black border-2 rounded-xl p-4 flex flex-col justify-between relative overflow-hidden shadow-lg ${
+        <div
+          onClick={() => openDetailBox('CASH_BALANCE')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openDetailBox('CASH_BALANCE')}
+          title="Clique para ver o extrato completo de entradas e saídas"
+          className={`bg-graphite-black border-2 rounded-xl p-4 flex flex-col justify-between relative overflow-hidden shadow-lg cursor-pointer transition-all hover:scale-[1.01] hover:shadow-2xl group ${
           (summary?.cashBalance.netCashProjected ?? 0) >= 0
-            ? 'border-main-gold/70 bg-gradient-to-b from-main-gold/5 to-transparent'
-            : 'border-color-error/70 bg-gradient-to-b from-color-error/5 to-transparent'
+            ? 'border-main-gold/70 hover:border-main-gold bg-gradient-to-b from-main-gold/5 to-transparent'
+            : 'border-color-error/70 hover:border-color-error bg-gradient-to-b from-color-error/5 to-transparent'
         }`}>
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase font-bold tracking-wider text-main-gold flex items-center gap-1.5">
@@ -519,14 +560,22 @@ export const FinancialPage: React.FC = () => {
 
           <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between">
             <span>Margem Líquida da Empresa:</span>
-            <span className="font-bold text-main-gold">
+            <span className="font-bold text-main-gold flex items-center gap-1">
               {summary?.cashBalance.profitMargin ? `${summary.cashBalance.profitMargin.toFixed(1)}%` : '0%'}
+              <span className="material-symbols-outlined text-xs">open_in_new</span>
             </span>
           </div>
         </div>
 
         {/* Card 4: Contas a Pagar / Pendentes */}
-        <div className="bg-graphite-black border border-surface-container-highest rounded-xl p-4 flex flex-col justify-between relative overflow-hidden">
+        <div
+          onClick={() => openDetailBox('PENDING')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && openDetailBox('PENDING')}
+          title="Clique para ver todas as contas em aberto / pendentes"
+          className="bg-graphite-black border border-surface-container-highest hover:border-color-warning/70 rounded-xl p-4 flex flex-col justify-between relative overflow-hidden cursor-pointer transition-all hover:scale-[1.01] hover:shadow-xl group"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs uppercase font-bold tracking-wider text-color-warning flex items-center gap-1.5">
               <span className="material-symbols-outlined text-base">pending_actions</span>
@@ -548,10 +597,11 @@ export const FinancialPage: React.FC = () => {
 
           <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between">
             <span>Status das Despesas:</span>
-            <span>
+            <span className="flex items-center gap-1 group-hover:text-color-warning transition-colors">
               {summary && summary.expenses.totalExpenses > 0
                 ? `${(((summary.expenses.paidExpenses) / summary.expenses.totalExpenses) * 100).toFixed(0)}% quitadas`
                 : '100% quitadas'}
+              <span className="material-symbols-outlined text-xs">open_in_new</span>
             </span>
           </div>
         </div>
@@ -1202,6 +1252,559 @@ export const FinancialPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* MODAL DE DETALHAMENTO DOS CARDS KPI */}
+      {detailBoxModal && (() => {
+        const osList = summary?.serviceOrdersList || [];
+        const manualRevenues = expenses.filter((e) => e.category.startsWith('RECEITA'));
+        const expenseOnly = expenses.filter((e) => !e.category.startsWith('RECEITA'));
+        const pendingExpensesList = expenseOnly.filter((e) => e.status === 'PENDENTE');
+        const pendingOsList = osList.filter((o) => o.paymentStatus === 'PENDENTE');
+        const q = detailSearch.trim().toLowerCase();
+
+        const modalMeta = {
+          REVENUE: {
+            title: 'Detalhamento — Total Faturado (Receitas)',
+            icon: 'trending_up',
+            accent: 'text-color-success',
+            border: 'border-color-success/50',
+          },
+          EXPENSES: {
+            title: 'Detalhamento — Total Gasto (Despesas)',
+            icon: 'trending_down',
+            accent: 'text-color-error',
+            border: 'border-color-error/50',
+          },
+          CASH_BALANCE: {
+            title: 'Detalhamento — Sobra de Caixa (Extrato Completo)',
+            icon: 'savings',
+            accent: 'text-main-gold',
+            border: 'border-main-gold/60',
+          },
+          PENDING: {
+            title: 'Detalhamento — A Pagar / Pendentes',
+            icon: 'pending_actions',
+            accent: 'text-color-warning',
+            border: 'border-color-warning/50',
+          },
+        }[detailBoxModal];
+
+        // Unified items builder for REVENUE and CASH_BALANCE
+        type UnifiedRow = {
+          uid: string;
+          kind: 'OS' | 'MANUAL_REVENUE' | 'EXPENSE';
+          date: string;
+          title: string;
+          subtitle: string;
+          categoryLabel: string;
+          paymentMethod: string;
+          status: string;
+          amount: number;
+          signedAmount: number;
+          osId?: string;
+          expenseItem?: Expense;
+        };
+
+        const osRows: UnifiedRow[] = osList.map((o) => ({
+          uid: `os-${o.id}`,
+          kind: 'OS',
+          date: o.entryDate,
+          title: `O.S. #${o.orderNumber} — ${o.customer?.name || 'Cliente'}`,
+          subtitle: [
+            o.customer?.code,
+            o.vehicle ? `${o.vehicle.plate} • ${o.vehicle.brand} ${o.vehicle.model}` : null,
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          categoryLabel: 'Ordem de Serviço',
+          paymentMethod: o.paymentMethod || '—',
+          status: o.paymentStatus,
+          amount: o.finalTotal,
+          signedAmount: o.finalTotal,
+          osId: o.id,
+        }));
+
+        const manualRevRows: UnifiedRow[] = manualRevenues.map((e) => {
+          const cat = getCategoryInfo(e.category);
+          return {
+            uid: `exp-${e.id}`,
+            kind: 'MANUAL_REVENUE',
+            date: e.dueDate,
+            title: e.description,
+            subtitle: [e.recipientOrSupplier, e.notes].filter(Boolean).join(' • ') || 'Receita Avulsa',
+            categoryLabel: cat.label,
+            paymentMethod: e.paymentMethod || '—',
+            status: e.status,
+            amount: e.amount,
+            signedAmount: e.amount,
+            expenseItem: e,
+          };
+        });
+
+        const expenseRows: UnifiedRow[] = expenseOnly.map((e) => {
+          const cat = getCategoryInfo(e.category);
+          return {
+            uid: `exp-${e.id}`,
+            kind: 'EXPENSE',
+            date: e.dueDate,
+            title: e.description,
+            subtitle: [e.recipientOrSupplier, e.notes].filter(Boolean).join(' • ') || cat.label,
+            categoryLabel: cat.label,
+            paymentMethod: e.paymentMethod || '—',
+            status: e.status,
+            amount: e.amount,
+            signedAmount: -e.amount,
+            expenseItem: e,
+          };
+        });
+
+        let rows: UnifiedRow[] = [];
+        if (detailBoxModal === 'REVENUE') {
+          rows = [...osRows, ...manualRevRows];
+          if (detailSubFilter === 'OS') rows = rows.filter((r) => r.kind === 'OS');
+          if (detailSubFilter === 'MANUAL') rows = rows.filter((r) => r.kind === 'MANUAL_REVENUE');
+        } else if (detailBoxModal === 'EXPENSES') {
+          rows = [...expenseRows];
+        } else if (detailBoxModal === 'CASH_BALANCE') {
+          rows = [...osRows, ...manualRevRows, ...expenseRows];
+          if (detailSubFilter === 'IN') rows = rows.filter((r) => r.signedAmount >= 0);
+          if (detailSubFilter === 'OUT') rows = rows.filter((r) => r.signedAmount < 0);
+        } else if (detailBoxModal === 'PENDING') {
+          rows = expenseRows.filter((r) => r.status === 'PENDENTE');
+        }
+
+        rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+        if (q) {
+          rows = rows.filter(
+            (r) =>
+              r.title.toLowerCase().includes(q) ||
+              r.subtitle.toLowerCase().includes(q) ||
+              r.categoryLabel.toLowerCase().includes(q) ||
+              r.paymentMethod.toLowerCase().includes(q)
+          );
+        }
+
+        const filteredTotal = rows.reduce(
+          (acc, r) => acc + (detailBoxModal === 'CASH_BALANCE' ? r.signedAmount : r.amount),
+          0
+        );
+
+        return (
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+            <div
+              className={`bg-graphite-black border ${modalMeta.border} rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-fade-in`}
+            >
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-surface-container-highest bg-surface-container-high flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className={`material-symbols-outlined text-2xl ${modalMeta.accent}`}>
+                    {modalMeta.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="font-headline text-base sm:text-lg font-bold text-brand-white truncate">
+                      {modalMeta.title}
+                    </h3>
+                    <p className="text-[11px] text-brand-gray">
+                      Competência: {MONTH_NAMES[selectedMonth - 1]} de {selectedYear}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailBoxModal(null)}
+                  className="p-1.5 rounded-lg text-brand-gray hover:text-brand-white hover:bg-surface-container transition"
+                >
+                  <span className="material-symbols-outlined text-xl">close</span>
+                </button>
+              </div>
+
+              {/* Resumo Rápido */}
+              <div className="px-5 py-3 border-b border-surface-container-highest bg-surface-container/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {detailBoxModal === 'REVENUE' && (
+                  <>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Total Faturado</span>
+                      <span className="font-bold text-sm text-color-success">
+                        {formatCurrency(summary?.revenue.totalRevenue || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Já Recebido (Pago)</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {formatCurrency(summary?.revenue.totalRevenuePaid || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">A Receber</span>
+                      <span className="font-bold text-sm text-color-warning">
+                        {formatCurrency(summary?.revenue.totalRevenuePending || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">OS / Receitas Avulsas</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {osList.length} OS • {manualRevenues.length} avulsa(s)
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {detailBoxModal === 'EXPENSES' && (
+                  <>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Total Gasto</span>
+                      <span className="font-bold text-sm text-color-error">
+                        {formatCurrency(summary?.expenses.totalExpenses || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Já Pagas</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {formatCurrency(summary?.expenses.paidExpenses || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">A Pagar</span>
+                      <span className="font-bold text-sm text-color-warning">
+                        {formatCurrency(summary?.expenses.pendingExpenses || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Lançamentos</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {expenseOnly.length} despesa(s)
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {detailBoxModal === 'CASH_BALANCE' && (
+                  <>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Total Entradas (+)</span>
+                      <span className="font-bold text-sm text-color-success">
+                        {formatCurrency(summary?.revenue.totalRevenue || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Total Saídas (-)</span>
+                      <span className="font-bold text-sm text-color-error">
+                        {formatCurrency(summary?.expenses.totalExpenses || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-main-gold/40">
+                      <span className="text-[10px] uppercase text-outline block">Sobra Prevista</span>
+                      <span
+                        className={`font-bold text-sm ${
+                          (summary?.cashBalance.netCashProjected ?? 0) >= 0
+                            ? 'text-bright-gold'
+                            : 'text-color-error'
+                        }`}
+                      >
+                        {formatCurrency(summary?.cashBalance.netCashProjected || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Caixa Realizado (Pago)</span>
+                      <span
+                        className={`font-bold text-sm ${
+                          (summary?.cashBalance.netCashRealized ?? 0) >= 0
+                            ? 'text-color-success'
+                            : 'text-color-error'
+                        }`}
+                      >
+                        {formatCurrency(summary?.cashBalance.netCashRealized || 0)}
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                {detailBoxModal === 'PENDING' && (
+                  <>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Despesas a Pagar</span>
+                      <span className="font-bold text-sm text-color-warning">
+                        {formatCurrency(summary?.expenses.pendingExpenses || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Contas em Aberto</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {pendingExpensesList.length} conta(s)
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">O.S. a Receber</span>
+                      <span className="font-bold text-sm text-color-success">
+                        {formatCurrency(summary?.revenue.osRevenuePending || 0)}
+                      </span>
+                    </div>
+                    <div className="bg-surface-container-lowest rounded-lg p-2.5 border border-surface-container-highest">
+                      <span className="text-[10px] uppercase text-outline block">Qtd. O.S. Pendentes</span>
+                      <span className="font-bold text-sm text-brand-white">
+                        {pendingOsList.length} OS
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Barra de Filtros e Busca */}
+              <div className="px-5 py-3 border-b border-surface-container-highest flex flex-wrap items-center justify-between gap-2 bg-graphite-black">
+                <div className="flex items-center gap-1.5">
+                  {detailBoxModal === 'REVENUE' && (
+                    <>
+                      {[
+                        { id: 'ALL', label: `Tudo (${osRows.length + manualRevRows.length})` },
+                        { id: 'OS', label: `O.S. (${osRows.length})` },
+                        { id: 'MANUAL', label: `Avulsas (${manualRevRows.length})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setDetailSubFilter(tab.id as any)}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                            detailSubFilter === tab.id
+                              ? 'bg-color-success text-deep-black'
+                              : 'bg-surface-container text-brand-gray hover:text-brand-white'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {detailBoxModal === 'CASH_BALANCE' && (
+                    <>
+                      {[
+                        { id: 'ALL', label: `Extrato Completo (${osRows.length + manualRevRows.length + expenseRows.length})` },
+                        { id: 'IN', label: `Entradas (${osRows.length + manualRevRows.length})` },
+                        { id: 'OUT', label: `Saídas (${expenseRows.length})` },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setDetailSubFilter(tab.id as any)}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold transition ${
+                            detailSubFilter === tab.id
+                              ? 'bg-main-gold text-deep-black'
+                              : 'bg-surface-container text-brand-gray hover:text-brand-white'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <span className="material-symbols-outlined text-outline text-base absolute left-2.5 top-1/2 -translate-y-1/2">
+                    search
+                  </span>
+                  <input
+                    type="text"
+                    value={detailSearch}
+                    onChange={(e) => setDetailSearch(e.target.value)}
+                    placeholder="Buscar por OS, cliente, placa, descrição..."
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg pl-8 pr-3 py-1.5 text-xs text-brand-white focus:outline-none focus:border-main-gold"
+                  />
+                </div>
+              </div>
+
+              {/* Lista Detalhada */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-2">
+                {rows.length === 0 ? (
+                  <div className="py-12 text-center text-brand-gray text-sm">
+                    <span className="material-symbols-outlined text-4xl text-outline block mb-2">
+                      receipt_long
+                    </span>
+                    {detailBoxModal === 'PENDING' && !q
+                      ? 'Nenhuma despesa pendente neste mês.'
+                      : 'Nenhum lançamento encontrado para este filtro.'}
+                  </div>
+                ) : (
+                  rows.map((r) => {
+                    const isPositive = r.signedAmount >= 0;
+                    const dateStr = r.date
+                      ? new Date(r.date).toLocaleDateString('pt-BR')
+                      : '—';
+
+                    return (
+                      <div
+                        key={r.uid}
+                        className="p-3 rounded-lg bg-surface-container-lowest border border-surface-container-highest hover:border-main-gold/40 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                              r.kind === 'EXPENSE'
+                                ? 'bg-color-error/15 text-color-error'
+                                : r.kind === 'OS'
+                                  ? 'bg-color-success/15 text-color-success'
+                                  : 'bg-main-gold/15 text-main-gold'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-base">
+                              {r.kind === 'EXPENSE'
+                                ? 'arrow_downward'
+                                : r.kind === 'OS'
+                                  ? 'local_car_wash'
+                                  : 'arrow_upward'}
+                            </span>
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-container text-brand-gray">
+                                {dateStr}
+                              </span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface-container-high text-brand-white">
+                                {r.categoryLabel}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                  r.status === 'PAGO'
+                                    ? 'bg-color-success/15 text-color-success'
+                                    : 'bg-color-warning/15 text-color-warning'
+                                }`}
+                              >
+                                {r.status}
+                              </span>
+                            </div>
+
+                            <p className="text-xs sm:text-sm font-semibold text-brand-white mt-1 truncate">
+                              {r.title}
+                            </p>
+                            <p className="text-[11px] text-brand-gray truncate">
+                              {r.subtitle} • Pgto: {r.paymentMethod}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                          <span
+                            className={`font-headline font-bold text-sm sm:text-base ${
+                              detailBoxModal === 'CASH_BALANCE'
+                                ? isPositive
+                                  ? 'text-color-success'
+                                  : 'text-color-error'
+                                : r.kind === 'EXPENSE'
+                                  ? 'text-color-error'
+                                  : 'text-color-success'
+                            }`}
+                          >
+                            {detailBoxModal === 'CASH_BALANCE'
+                              ? `${isPositive ? '+' : '-'} ${formatCurrency(r.amount)}`
+                              : formatCurrency(r.amount)}
+                          </span>
+
+                          {r.osId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailBoxModal(null);
+                                navigate(`/ordens/${r.osId}`);
+                              }}
+                              className="px-2.5 py-1 rounded bg-surface-container hover:bg-surface-container-high text-[11px] font-semibold text-main-gold border border-main-gold/30 flex items-center gap-1"
+                            >
+                              <span className="material-symbols-outlined text-xs">open_in_new</span>
+                              Ver O.S.
+                            </button>
+                          )}
+
+                          {r.expenseItem && (
+                            <div className="flex items-center gap-1">
+                              {r.expenseItem.status === 'PENDENTE' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStatus(r.expenseItem!)}
+                                  className="px-2 py-1 rounded bg-color-success/15 hover:bg-color-success/25 text-color-success text-[11px] font-bold"
+                                  title="Marcar como Pago"
+                                >
+                                  Pagar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDetailBoxModal(null);
+                                  openEditModal(r.expenseItem!);
+                                }}
+                                className="p-1.5 rounded bg-surface-container hover:bg-surface-container-high text-brand-gray hover:text-main-gold"
+                                title="Editar lançamento"
+                              >
+                                <span className="material-symbols-outlined text-sm">edit</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+
+                {/* Seção extra no modal de Pendentes para O.S. a receber */}
+                {detailBoxModal === 'PENDING' && pendingOsList.length > 0 && (
+                  <div className="pt-4 mt-4 border-t border-surface-container-highest space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-color-success flex items-center justify-between">
+                      <span>O.S. em Aberto (A Receber no Mês)</span>
+                      <span>{formatCurrency(summary?.revenue.osRevenuePending || 0)}</span>
+                    </h4>
+                    {pendingOsList.map((o) => (
+                      <div
+                        key={o.id}
+                        className="p-2.5 rounded-lg bg-surface-container-lowest border border-surface-container-highest flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-brand-white truncate">
+                            O.S. #{o.orderNumber} — {o.customer?.name || 'Cliente'}
+                          </p>
+                          <p className="text-[11px] text-brand-gray truncate">
+                            {new Date(o.entryDate).toLocaleDateString('pt-BR')}
+                            {o.vehicle ? ` • ${o.vehicle.plate} (${o.vehicle.brand} ${o.vehicle.model})` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-bold text-color-warning">
+                            {formatCurrency(o.finalTotal)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDetailBoxModal(null);
+                              navigate(`/ordens/${o.id}`);
+                            }}
+                            className="px-2 py-1 rounded bg-surface-container hover:bg-surface-container-high text-main-gold text-[11px] font-semibold"
+                          >
+                            Abrir O.S.
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-surface-container-highest bg-surface-container-high flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-brand-gray">
+                  Exibindo <strong className="text-brand-white">{rows.length}</strong> lançamento(s) • Subtotal filtrado:{' '}
+                  <strong className={modalMeta.accent}>{formatCurrency(filteredTotal)}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDetailBoxModal(null)}
+                  className="px-4 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-highest text-brand-white font-semibold"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* MODAL DE RELATÓRIO A4 E IMPRESSÃO */}
       <FinancialPdfModal
         isOpen={isPdfModalOpen}

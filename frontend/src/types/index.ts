@@ -275,6 +275,17 @@ export interface FinancialSummary {
     expense: number;
     balance: number;
   }[];
+  serviceOrdersList?: {
+    id: string;
+    orderNumber: string;
+    finalTotal: number;
+    paymentStatus: 'PAGO' | 'PENDENTE' | string;
+    paymentMethod?: string | null;
+    status: string;
+    entryDate: string;
+    customer?: { id: string; name: string; code: string } | null;
+    vehicle?: { plate: string; brand: string; model: string } | null;
+  }[];
 }
 
 export interface CorporateCustomerOrder {

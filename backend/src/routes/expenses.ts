@@ -140,7 +140,22 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
         paymentMethod: true,
         status: true,
         entryDate: true,
+        customer: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
+        vehicle: {
+          select: {
+            plate: true,
+            brand: true,
+            model: true,
+          },
+        },
       },
+      orderBy: { entryDate: 'desc' },
     });
 
     // Cálculos de Receita das OS do Lava Jato
@@ -278,6 +293,7 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
       },
       categoryBreakdown,
       dailyTimeline,
+      serviceOrdersList: serviceOrders.filter((o) => o.status !== 'CANCELADO'),
     });
   } catch (err) {
     next(err);
