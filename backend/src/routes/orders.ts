@@ -26,22 +26,41 @@ const createOrderSchema = z.object({
   discountJustification: z.string().optional(),
   paymentMethod: z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO']).optional(),
   paymentStatus: z.enum(['PENDENTE', 'PAGO', 'PARCIAL', 'CANCELADO']).default('PENDENTE'),
+  entryDate: z.string().optional(),
   notes: z.string().optional(),
   photos: z.string().optional(),
 });
+
+function parseOrderEntryDate(dateStr?: string | null): Date | undefined {
+  if (!dateStr || !dateStr.trim()) return undefined;
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0);
+  }
+  const parsed = new Date(trimmed);
+  return isNaN(parsed.getTime()) ? undefined : parsed;
+}
 
 // List orders with filters
 router.get('/', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const status = req.query.status as string;
+    const paymentStatus = req.query.paymentStatus as string;
     const boxNumber = req.query.boxNumber ? parseInt(req.query.boxNumber as string) : undefined;
     const search = (req.query.search as string || '').trim();
     const startDate = req.query.startDate as string;
     const endDate = req.query.endDate as string;
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
 
     const where: any = {};
     if (status) where.status = status;
+    if (paymentStatus === 'PENDENTE_ALL') {
+      where.paymentStatus = { in: ['PENDENTE', 'PARCIAL'] };
+      if (!status) where.status = { not: 'CANCELADO' };
+    } else if (paymentStatus) {
+      where.paymentStatus = paymentStatus;
+    }
     if (boxNumber) where.boxNumber = boxNumber;
     if (startDate && endDate) {
       where.entryDate = {
@@ -50,11 +69,14 @@ router.get('/', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (req:
       };
     }
     if (search) {
+      const cleanPlateSearch = search.replace(/[^A-Za-z0-9]/g, '');
       where.OR = [
-        { orderNumber: { contains: search } },
-        { customer: { name: { contains: search } } },
-        { vehicle: { plate: { contains: search.toUpperCase() } } },
-        { vehicle: { model: { contains: search } } },
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { customer: { name: { contains: search, mode: 'insensitive' } } },
+        { customer: { phone: { contains: search, mode: 'insensitive' } } },
+        { vehicle: { plate: { contains: cleanPlateSearch || search, mode: 'insensitive' } } },
+        { vehicle: { brand: { contains: search, mode: 'insensitive' } } },
+        { vehicle: { model: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -143,6 +165,7 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
     }
 
     const orderNumber = await generateUniqueOrderNumber();
+    const parsedEntryDate = parseOrderEntryDate(data.entryDate);
 
     const order = await prisma.serviceOrder.create({
       data: {
@@ -156,6 +179,7 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
         finalTotal,
         paymentMethod: data.paymentMethod || null,
         paymentStatus: data.paymentStatus,
+        ...(parsedEntryDate ? { entryDate: parsedEntryDate } : {}),
         employeeId: data.employeeId || null,
         boxNumber: data.boxNumber || 1,
         status: 'AGUARDANDO',
@@ -403,6 +427,7 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
         z.string().nullable().optional()
       ),
       employeeId: z.string().nullable().optional(),
+      entryDate: z.string().optional(),
       notes: z.preprocess(
         (val) => (!val || val === '' ? null : val),
         z.string().nullable().optional()
@@ -453,6 +478,7 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
 
       const finalTotal = Math.max(0, adjustedPrice - discountAmount);
       const isFinishing = (data.status === 'PRONTO' || data.status === 'ENTREGUE') && !existingOrder.finishDate;
+      const parsedEntryDate = parseOrderEntryDate(data.entryDate);
 
       const orderUpdated = await tx.serviceOrder.update({
         where: { id },
@@ -464,6 +490,7 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
           ...(data.paymentMethod !== undefined ? { paymentMethod: data.paymentMethod } : {}),
           ...(data.boxNumber !== undefined ? { boxNumber: data.boxNumber } : {}),
           ...(data.employeeId !== undefined ? { employeeId: data.employeeId } : {}),
+          ...(parsedEntryDate ? { entryDate: parsedEntryDate } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
           originalPrice,
           adjustedPrice,

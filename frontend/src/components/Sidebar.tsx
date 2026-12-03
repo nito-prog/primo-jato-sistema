@@ -21,8 +21,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
   const navItems = [
     { label: 'Painel de Controle', path: '/', icon: 'dashboard', permission: 'DASHBOARD_VIEW' },
     { label: 'Nova Ordem de Serviço', path: '/nova-os', icon: 'add_circle', permission: 'ORDERS_CREATE' },
+    { label: 'Orçamentos', path: '/orcamentos', icon: 'request_quote', permission: 'ORDERS_CREATE' },
     { label: 'Fila de Serviços (Kanban)', path: '/kanban', icon: 'view_kanban', permission: 'KANBAN_MANAGE' },
     { label: 'Despesas & Receitas', path: '/financeiro', icon: 'account_balance_wallet', permission: 'FINANCIAL_MANAGE' },
+    { label: 'Pendências & A Receber', path: '/pendentes', icon: 'pending_actions', permission: 'ORDERS_CREATE' },
     { label: 'Clientes a Faturar (Empresas)', path: '/clientes-faturar', icon: 'business', permission: 'CUSTOMERS_MANAGE' },
     { label: 'Clientes & Veículos', path: '/clientes', icon: 'groups', permission: 'CUSTOMERS_MANAGE' },
     { label: 'Catálogo de Serviços', path: '/catalogo', icon: 'local_car_wash', permission: 'SERVICES_MANAGE' },

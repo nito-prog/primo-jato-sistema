@@ -31,6 +31,10 @@ export const NewOrderPage: React.FC = () => {
   const [employeeId, setEmployeeId] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<string>('PIX');
   const [paymentStatus, setPaymentStatus] = useState<'PAGO' | 'PENDENTE'>('PAGO');
+  const [entryDate, setEntryDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const [notes, setNotes] = useState<string>('');
 
   // Quick New Customer / Vehicle inline modal or toggle
@@ -231,6 +235,7 @@ export const NewOrderPage: React.FC = () => {
           discountJustification: hasPriceOverride ? discountJustification : undefined,
           paymentMethod,
           paymentStatus,
+          entryDate,
           notes,
         }),
       });
@@ -571,6 +576,18 @@ export const NewOrderPage: React.FC = () => {
             </h2>
 
             <div className="space-y-3 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-outline block mb-1">
+                  Data da O.S. (Atendimento)
+                </label>
+                <input
+                  type="date"
+                  value={entryDate}
+                  onChange={(e) => setEntryDate(e.target.value)}
+                  className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                />
+              </div>
+
               <div>
                 <label className="text-[11px] font-semibold text-outline block mb-1">
                   Box de Atendimento

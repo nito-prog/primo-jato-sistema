@@ -46,6 +46,16 @@ export const CorporateBillingPage: React.FC = () => {
   const [editOrderId, setEditOrderId] = useState<string | null>(null);
   const [deleteOrder, setDeleteOrder] = useState<any | null>(null);
 
+  // Add vehicle to existing company modal
+  const [vehicleTargetCompany, setVehicleTargetCompany] = useState<CorporateCustomerSummary | null>(null);
+  const [vehPlate, setVehPlate] = useState('');
+  const [vehBrand, setVehBrand] = useState('');
+  const [vehModel, setVehModel] = useState('');
+  const [vehColor, setVehColor] = useState('');
+  const [vehYear, setVehYear] = useState<string>(String(new Date().getFullYear()));
+  const [vehNotes, setVehNotes] = useState('');
+  const [savingVehicle, setSavingVehicle] = useState(false);
+
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToast({ text, type });
     setTimeout(() => setToast(null), 5000);
@@ -142,6 +152,49 @@ export const CorporateBillingPage: React.FC = () => {
       showToast(err.message || 'Erro ao cadastrar empresa.', 'error');
     } finally {
       setSavingCompany(false);
+    }
+  };
+
+  const resetVehicleForm = () => {
+    setVehPlate('');
+    setVehBrand('');
+    setVehModel('');
+    setVehColor('');
+    setVehYear(String(new Date().getFullYear()));
+    setVehNotes('');
+  };
+
+  const handleSaveCompanyVehicle = async (keepOpen: boolean) => {
+    if (!vehicleTargetCompany) return;
+    if (!vehPlate.trim() || !vehBrand.trim() || !vehModel.trim() || !vehColor.trim()) {
+      showToast('Preencha Placa, Marca, Modelo e Cor do veículo.', 'error');
+      return;
+    }
+
+    try {
+      setSavingVehicle(true);
+      await apiRequest('/vehicles', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: vehicleTargetCompany.id,
+          plate: vehPlate.trim().toUpperCase(),
+          brand: vehBrand.trim(),
+          model: vehModel.trim(),
+          color: vehColor.trim(),
+          year: vehYear ? Number(vehYear) : undefined,
+          notes: vehNotes.trim() || undefined,
+        }),
+      });
+      showToast(`Veículo ${vehPlate.trim().toUpperCase()} adicionado à frota de ${vehicleTargetCompany.name}!`);
+      resetVehicleForm();
+      if (!keepOpen) {
+        setVehicleTargetCompany(null);
+      }
+      fetchCorporateBilling();
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao cadastrar veículo.', 'error');
+    } finally {
+      setSavingVehicle(false);
     }
   };
 
@@ -428,6 +481,18 @@ export const CorporateBillingPage: React.FC = () => {
 
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
+                        onClick={() => {
+                          resetVehicleForm();
+                          setVehicleTargetCompany(company);
+                        }}
+                        className="px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-brand-white text-[11px] font-bold rounded-lg border border-main-gold/40 flex items-center gap-1 transition"
+                        title="Incluir mais um carro na frota desta empresa"
+                      >
+                        <span className="material-symbols-outlined text-sm text-main-gold">directions_car</span>
+                        <span>+ Carro</span>
+                      </button>
+
+                      <button
                         onClick={() =>
                           navigate(`/nova-os?customerId=${company.id}&paymentMethod=FATURADO`)
                         }
@@ -488,9 +553,49 @@ export const CorporateBillingPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Expanded Orders Table */}
+                {/* Expanded Orders Table & Fleet */}
                 {isExpanded && (
                   <div className="border-t border-surface-container-highest bg-surface-container-lowest/60 p-4 space-y-3">
+                    {/* Fleet Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-surface-container-highest/60">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase text-outline tracking-wider flex items-center gap-1">
+                          <span className="material-symbols-outlined text-sm text-main-gold">directions_car</span>
+                          <span>Frota ({company.vehicles?.length || 0}):</span>
+                        </span>
+                        {company.vehicles && company.vehicles.length > 0 ? (
+                          company.vehicles.map((v) => (
+                            <button
+                              key={v.id}
+                              onClick={() =>
+                                navigate(
+                                  `/nova-os?customerId=${company.id}&vehicleId=${v.id}&paymentMethod=FATURADO`
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-main-gold/15 border border-surface-container-highest hover:border-main-gold/50 text-[11px] flex items-center gap-1.5 transition"
+                              title="Clique para abrir Nova O.S. Faturada com este veículo"
+                            >
+                              <span className="font-mono font-bold text-main-gold">{v.plate}</span>
+                              <span className="text-brand-gray">
+                                {v.brand} {v.model}
+                              </span>
+                            </button>
+                          ))
+                        ) : (
+                          <span className="text-[11px] text-outline italic">Nenhum carro cadastrado</span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => {
+                          resetVehicleForm();
+                          setVehicleTargetCompany(company);
+                        }}
+                        className="text-[11px] font-bold text-main-gold hover:text-bright-gold flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-sm">add_circle</span>
+                        <span>Incluir Mais Um Carro</span>
+                      </button>
+                    </div>
                     {selectedIds.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-emerald-950/40 border border-emerald-600/40 rounded-lg text-xs">
                         <span className="text-emerald-300 font-medium">
@@ -907,6 +1012,149 @@ export const CorporateBillingPage: React.FC = () => {
           fetchCorporateBilling();
         }}
       />
+
+      {/* Modal: Incluir Veículo na Frota da Empresa */}
+      {vehicleTargetCompany && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+          <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <div className="p-4 bg-surface-container-high border-b border-surface-container-highest flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-main-gold">directions_car</span>
+                <div>
+                  <h3 className="font-headline font-bold text-sm text-brand-white">
+                    Incluir Carro na Frota
+                  </h3>
+                  <p className="text-[10px] text-main-gold font-semibold">
+                    {vehicleTargetCompany.code} • {vehicleTargetCompany.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setVehicleTargetCompany(null)}
+                className="text-brand-gray hover:text-brand-white"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveCompanyVehicle(false);
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Placa (Antiga ou Mercosul) <span className="text-main-gold">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="BRA2E19 ou ABC-1234"
+                  value={vehPlate}
+                  onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white font-mono uppercase focus:border-main-gold outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Marca <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Fiat, VW, Toyota"
+                    value={vehBrand}
+                    onChange={(e) => setVehBrand(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Modelo <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Strada, Gol, Hilux"
+                    value={vehModel}
+                    onChange={(e) => setVehModel(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Cor Predominante <span className="text-main-gold">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Branco, Prata, Preto"
+                    value={vehColor}
+                    onChange={(e) => setVehColor(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">Ano</label>
+                  <input
+                    type="number"
+                    value={vehYear}
+                    onChange={(e) => setVehYear(e.target.value)}
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white font-mono focus:border-main-gold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-brand-white mb-1">
+                  Observações do Veículo (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Frota comercial, adesivado..."
+                  value={vehNotes}
+                  onChange={(e) => setVehNotes(e.target.value)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:border-main-gold outline-none"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-surface-container-highest flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVehicleTargetCompany(null)}
+                  disabled={savingVehicle}
+                  className="px-4 py-2 bg-surface-container hover:bg-surface-container-high text-brand-gray rounded-lg font-semibold"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingVehicle}
+                  onClick={() => handleSaveCompanyVehicle(true)}
+                  className="px-4 py-2 bg-surface-container-high hover:bg-surface-container text-main-gold border border-main-gold/40 font-bold rounded-lg flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-sm">add_circle</span>
+                  <span>{savingVehicle ? 'Salvando...' : 'Salvar e Incluir Outro'}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVehicle}
+                  className="px-5 py-2 bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase rounded-lg shadow-gold-glow"
+                >
+                  {savingVehicle ? 'Salvando...' : 'Salvar Carro'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -337,3 +337,29 @@ export interface CorporateBillingResponse {
   };
   companies: CorporateCustomerSummary[];
 }
+
+export interface QuoteItem {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface Quote {
+  id: string;
+  quoteNumber: string;
+  customerId?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  vehiclePlate?: string | null;
+  vehicleModel?: string | null;
+  items: QuoteItem[];
+  subtotal: number;
+  discountAmount: number;
+  finalTotal: number;
+  validityDays: number;
+  paymentConditions?: string | null;
+  notes?: string | null;
+  status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'CONVERTIDO';
+  createdAt: string;
+  updatedAt: string;
+}

@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { apiRequest } from '../services/api';
-import { ServiceOrder } from '../types';
+import { Service, ServiceOrder } from '../types';
 import { formatCurrency } from '../utils/currency';
+import { CurrencyInput } from './CurrencyInput';
+
+interface EditableOrderItem {
+  serviceId: string;
+  serviceName: string;
+  quantity: number;
+  originalPrice: number;
+  adjustedPrice: number;
+}
 
 export interface OrderEditModalProps {
   orderId: string | null;
@@ -21,10 +30,13 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [order, setOrder] = useState<ServiceOrder | null>(null);
+  const [catalogServices, setCatalogServices] = useState<Service[]>([]);
+  const [items, setItems] = useState<EditableOrderItem[]>([]);
   const [status, setStatus] = useState<string>('AGUARDANDO');
   const [paymentStatus, setPaymentStatus] = useState<string>('PENDENTE');
   const [paymentMethod, setPaymentMethod] = useState<string>('PIX');
   const [boxNumber, setBoxNumber] = useState<number>(1);
+  const [entryDate, setEntryDate] = useState<string>('');
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [discountJustification, setDiscountJustification] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -32,8 +44,12 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
   useEffect(() => {
     if (isOpen && orderId) {
       loadOrder(orderId);
+      apiRequest<Service[]>('/services')
+        .then((s) => setCatalogServices(s || []))
+        .catch(() => {});
     } else {
       setOrder(null);
+      setItems([]);
       setError(null);
     }
   }, [isOpen, orderId]);
@@ -42,12 +58,27 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const data = await apiRequest<ServiceOrder>(`/orders/${id}`);
+      const data = await apiRequest<ServiceOrder>(`/orders/${id}`, { forceRefresh: true });
       setOrder(data);
+      setItems(
+        (data.items || []).map((i) => ({
+          serviceId: i.serviceId,
+          serviceName: i.service?.name || 'Serviço',
+          quantity: i.quantity || 1,
+          originalPrice: i.originalPrice,
+          adjustedPrice: i.adjustedPrice,
+        }))
+      );
       setStatus(data.status);
       setPaymentStatus(data.paymentStatus);
       setPaymentMethod(data.paymentMethod || 'PIX');
       setBoxNumber(data.boxNumber || 1);
+      if (data.entryDate) {
+        const d = new Date(data.entryDate);
+        setEntryDate(
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        );
+      }
       setDiscountAmount(data.discountAmount || 0);
       setDiscountJustification(data.discountJustification || '');
       setNotes(data.notes || '');
@@ -61,12 +92,52 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
 
   if (!isOpen || !orderId) return null;
 
-  const currentSubtotal = order?.adjustedPrice || 0;
+  const currentSubtotal = items.reduce(
+    (sum, item) => sum + (Number(item.adjustedPrice) || 0) * (Number(item.quantity) || 1),
+    0
+  );
   const calculatedTotal = Math.max(0, currentSubtotal - (discountAmount || 0));
+
+  const handleAddService = (serviceId: string) => {
+    const srv = catalogServices.find((s) => s.id === serviceId);
+    if (!srv) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        serviceId: srv.id,
+        serviceName: srv.name,
+        quantity: 1,
+        originalPrice: srv.defaultPrice,
+        adjustedPrice: srv.defaultPrice,
+      },
+    ]);
+  };
+
+  const handleUpdateItemPrice = (idx: number, newPrice: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, adjustedPrice: newPrice } : item))
+    );
+  };
+
+  const handleUpdateItemQty = (idx: number, newQty: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, quantity: Math.max(1, newQty) } : item))
+    );
+  };
+
+  const handleRemoveItem = (idx: number) => {
+    if (items.length <= 1) return;
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!order) return;
+
+    if (items.length === 0) {
+      setError('A ordem de serviço precisa ter ao menos um serviço.');
+      return;
+    }
 
     if (discountAmount > 0 && (!discountJustification || discountJustification.trim().length < 3)) {
       setError('Informe uma justificativa para a aplicação do desconto (mínimo 3 caracteres).');
@@ -84,9 +155,17 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
           paymentStatus,
           paymentMethod: paymentMethod || null,
           boxNumber: Number(boxNumber),
+          entryDate: entryDate || undefined,
           discountAmount: Number(discountAmount || 0),
           discountJustification: discountAmount > 0 && discountJustification?.trim() ? discountJustification.trim() : null,
           notes: notes?.trim() || null,
+          items: items.map((item) => ({
+            serviceId: item.serviceId,
+            quantity: Number(item.quantity) || 1,
+            originalPrice: Number(item.originalPrice) || 0,
+            adjustedPrice: Number(item.adjustedPrice) || 0,
+            discount: Math.max(0, (Number(item.originalPrice) || 0) - (Number(item.adjustedPrice) || 0)),
+          })),
         }),
       });
 
@@ -101,10 +180,10 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+      <div className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto shadow-2xl">
         {/* Header */}
-        <div className="p-4 bg-surface-container-high border-b border-surface-container-highest flex justify-between items-center">
+        <div className="p-4 bg-surface-container-high border-b border-surface-container-highest flex justify-between items-center sticky top-0 z-10">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-main-gold/20 border border-main-gold/40 flex items-center justify-center text-main-gold">
               <span className="material-symbols-outlined text-lg">edit_document</span>
@@ -142,7 +221,7 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
         ) : order ? (
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             {/* Info Summary Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface-container-low border border-surface-container-highest p-3 rounded-xl text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-surface-container-low border border-surface-container-highest p-3 rounded-xl text-xs">
               <div>
                 <span className="text-outline block text-[10px] uppercase font-semibold">Cliente</span>
                 <span className="font-medium text-brand-white truncate block">
@@ -157,11 +236,74 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
                   {order.vehicle?.brand} {order.vehicle?.model}
                 </span>
               </div>
-              <div>
-                <span className="text-outline block text-[10px] uppercase font-semibold">Serviços ({order.items?.length || 0})</span>
-                <span className="text-[10px] text-brand-gray line-clamp-2">
-                  {order.items?.map((i) => i.service?.name).join(', ') || 'Nenhum'}
+            </div>
+
+            {/* Serviços e Valores (Editar valor e acrescentar serviços) */}
+            <div className="bg-surface-container-low border border-surface-container-highest p-3.5 rounded-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-main-gold uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-sm">local_car_wash</span>
+                  <span>Serviços & Valores ({items.length})</span>
                 </span>
+
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) handleAddService(e.target.value);
+                  }}
+                  className="bg-surface-container border border-main-gold/40 rounded-lg px-2.5 py-1 text-[11px] text-main-gold font-semibold focus:border-main-gold outline-none"
+                >
+                  <option value="">+ Acrescentar Serviço...</option>
+                  {catalogServices.map((srv) => (
+                    <option key={srv.id} value={srv.id} className="bg-graphite-black text-brand-white">
+                      {srv.name} ({formatCurrency(srv.defaultPrice)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {items.map((item, idx) => (
+                  <div
+                    key={`${item.serviceId}-${idx}`}
+                    className="grid grid-cols-12 gap-2 items-center bg-surface-container-lowest border border-surface-container-highest p-2 rounded-lg text-xs"
+                  >
+                    <div className="col-span-12 sm:col-span-5">
+                      <span className="font-medium text-brand-white block truncate" title={item.serviceName}>
+                        {item.serviceName}
+                      </span>
+                    </div>
+                    <div className="col-span-4 sm:col-span-2">
+                      <input
+                        type="number"
+                        min={1}
+                        value={item.quantity}
+                        onChange={(e) => handleUpdateItemQty(idx, parseInt(e.target.value) || 1)}
+                        className="w-full bg-surface-container border border-surface-container-highest rounded px-2 py-1 text-center font-mono text-brand-white focus:border-main-gold outline-none"
+                        title="Quantidade"
+                      />
+                    </div>
+                    <div className="col-span-6 sm:col-span-4">
+                      <CurrencyInput
+                        value={item.adjustedPrice}
+                        onChange={(val) => handleUpdateItemPrice(idx, val)}
+                        prefix="R$"
+                        className="w-full bg-surface-container border border-surface-container-highest rounded px-2 py-1 text-right font-mono font-bold text-main-gold focus:border-main-gold outline-none"
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(idx)}
+                        disabled={items.length <= 1}
+                        className="p-1 text-red-400 hover:bg-red-950/50 rounded disabled:opacity-30 transition"
+                        title="Remover serviço"
+                      >
+                        <span className="material-symbols-outlined text-sm">delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -220,8 +362,20 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
               </div>
             </div>
 
-            {/* Box & Discount */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Box, Data & Discount */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-brand-white mb-1">
+                  Data da O.S.
+                </label>
+                <input
+                  type="date"
+                  value={entryDate}
+                  onChange={(e) => setEntryDate(e.target.value)}
+                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-2.5 py-2 text-xs text-brand-white focus:border-main-gold outline-none"
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-brand-white mb-1">
                   Box de Atendimento

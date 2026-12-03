@@ -17,6 +17,8 @@ import { TeamManagementPage } from './pages/TeamManagementPage';
 import { FiscalSettingsPage } from './pages/FiscalSettingsPage';
 import { FinancialPage } from './pages/FinancialPage';
 import { CorporateBillingPage } from './pages/CorporateBillingPage';
+import { QuotesPage } from './pages/QuotesPage';
+import { PendingOrdersPage } from './pages/PendingOrdersPage';
 import { Permission } from './types';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -74,8 +76,10 @@ export const App: React.FC = () => {
             <Route index element={<DashboardPage />} />
             <Route path="minha-conta" element={<AccountPage />} />
             <Route path="nova-os" element={<PermissionRoute permission="ORDERS_CREATE"><NewOrderPage /></PermissionRoute>} />
+            <Route path="orcamentos" element={<PermissionRoute permission="ORDERS_CREATE"><QuotesPage /></PermissionRoute>} />
             <Route path="kanban" element={<PermissionRoute permission="KANBAN_MANAGE"><KanbanPage /></PermissionRoute>} />
             <Route path="financeiro" element={<PermissionRoute permission="FINANCIAL_MANAGE"><FinancialPage /></PermissionRoute>} />
+            <Route path="pendentes" element={<PermissionRoute permission="ORDERS_CREATE"><PendingOrdersPage /></PermissionRoute>} />
             <Route path="clientes" element={<PermissionRoute permission="CUSTOMERS_MANAGE"><CustomersPage /></PermissionRoute>} />
             <Route path="clientes-faturar" element={<PermissionRoute permission="CUSTOMERS_MANAGE"><CorporateBillingPage /></PermissionRoute>} />
             <Route path="clientes/:id" element={<CustomerDetailPage />} />
