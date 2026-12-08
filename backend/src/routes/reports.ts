@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+import { ensureExtraServicesTable, getAllCategories, parseServiceItems } from './extraServices';
 
 const router = Router();
 
@@ -82,9 +83,10 @@ router.get('/bi', authMiddleware, async (req: AuthenticatedRequest, res: Respons
           },
         },
       },
-      orderBy: {
-        entryDate: 'desc',
-      },
+      orderBy: [
+        { entryDate: 'desc' },
+        { createdAt: 'desc' },
+      ],
       take: 5000,
     });
 
@@ -160,6 +162,62 @@ router.get('/bi', authMiddleware, async (req: AuthenticatedRequest, res: Respons
 
     const timelineData = Object.values(dailyMap).sort((a, b) => a.date.localeCompare(b.date));
 
+    // Outros Serviços no período (Relatório Separado + Soma Geral)
+    await ensureExtraServicesTable();
+    const allExtraCats = await getAllCategories();
+    const extraServicesRows = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT * FROM "ExtraServiceOrder"
+       WHERE "serviceDate" >= $1 AND "serviceDate" <= $2
+       ORDER BY "serviceDate" DESC, "createdAt" DESC`,
+      startDate,
+      endDate
+    );
+
+    const esTotalCost = extraServicesRows.reduce((acc, r) => acc + Number(r.costValue || 0), 0);
+    const esTotalSale = extraServicesRows.reduce((acc, r) => acc + Number(r.saleValue || 0), 0);
+    const esTotalLabor = extraServicesRows.reduce((acc, r) => acc + Number(r.laborValue || 0), 0);
+    const esTotalCharged = extraServicesRows.reduce((acc, r) => acc + Number(r.totalCharged || 0), 0);
+    const esTotalProfit = extraServicesRows.reduce((acc, r) => acc + Number(r.profitValue || 0), 0);
+    const esPaidTotal = extraServicesRows
+      .filter((r) => r.paymentStatus === 'PAGO')
+      .reduce((acc, r) => acc + Number(r.totalCharged || 0), 0);
+    const esPendingTotal = extraServicesRows
+      .filter((r) => r.paymentStatus === 'PENDENTE')
+      .reduce((acc, r) => acc + Number(r.totalCharged || 0), 0);
+
+    const esByCatMap: Record<
+      string,
+      { categoryId: string; label: string; color: string; count: number; totalCost: number; totalSale: number; totalLabor: number; totalCharged: number; totalProfit: number }
+    > = {};
+    extraServicesRows.forEach((r) => {
+      const subItems = parseServiceItems(r);
+      subItems.forEach((sub: any) => {
+        const catId = sub.category || r.category;
+        const catMeta = allExtraCats.find((c) => c.id === catId);
+        const label = catMeta?.label || sub.categoryLabel || catId;
+        const color = catMeta?.color || '#71717A';
+        if (!esByCatMap[catId]) {
+          esByCatMap[catId] = {
+            categoryId: catId,
+            label,
+            color,
+            count: 0,
+            totalCost: 0,
+            totalSale: 0,
+            totalLabor: 0,
+            totalCharged: 0,
+            totalProfit: 0,
+          };
+        }
+        esByCatMap[catId].count += 1;
+        esByCatMap[catId].totalCost += Number(sub.costValue || 0);
+        esByCatMap[catId].totalSale += Number(sub.saleValue || 0);
+        esByCatMap[catId].totalLabor += Number(sub.laborValue || 0);
+        esByCatMap[catId].totalCharged += Number(sub.totalCharged || 0);
+        esByCatMap[catId].totalProfit += Number(sub.profitValue || 0);
+      });
+    });
+
     const ordersList = orders.map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
@@ -189,6 +247,20 @@ router.get('/bi', authMiddleware, async (req: AuthenticatedRequest, res: Respons
         paidRevenue,
         pendingRevenue,
         ticketMedio,
+        combinedRevenue: netRevenue + esTotalCharged,
+        combinedProfit: netRevenue + esTotalProfit,
+      },
+      extraServices: {
+        totalCount: extraServicesRows.length,
+        totalCost: esTotalCost,
+        totalSale: esTotalSale,
+        totalLabor: esTotalLabor,
+        totalCharged: esTotalCharged,
+        totalProfit: esTotalProfit,
+        paidTotal: esPaidTotal,
+        pendingTotal: esPendingTotal,
+        byCategory: Object.values(esByCatMap).sort((a, b) => b.totalCharged - a.totalCharged),
+        items: extraServicesRows,
       },
       paymentMethods,
       topServices,

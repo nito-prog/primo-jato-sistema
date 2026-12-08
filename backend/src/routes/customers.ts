@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { generateUniqueCustomerCode } from '../utils/codeGenerator';
+import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
 
 const router = Router();
 
@@ -77,7 +78,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
     ]);
 
     res.json({
-      data: customers,
+      data: await enrichWithVehicleTypes(customers),
       pagination: {
         page,
         limit,
@@ -137,7 +138,7 @@ router.get('/:id', authMiddleware, async (req: AuthenticatedRequest, res: Respon
       return;
     }
 
-    res.json(customer);
+    res.json(await enrichWithVehicleTypes(customer));
   } catch (err) {
     next(err);
   }

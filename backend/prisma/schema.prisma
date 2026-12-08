@@ -81,8 +81,9 @@ model Customer {
 model Vehicle {
   id         String    @id @default(cuid())
   code       String    @unique // CAR-0001
-  plate      String    @unique // Formato normalizado: ABC1D23 ou ABC-1234
-  brand      String // Ex: BMW, Audi, Porsche, Toyota
+  plate       String    @unique // Formato normalizado: ABC1D23 ou ABC-1234
+  vehicleType String    @default("CARRO") // CARRO, SUV, PICAPE, MOTO, VAN, FURGAO, CAMINHAO, ONIBUS, OUTROS
+  brand       String // Ex: BMW, Audi, Porsche, Toyota
   model      String // Ex: 320i M Sport, 911 Carrera, Hilux GR
   color      String // Ex: Preto Carbono, Prata Metálico, Branco Pérola
   year       Int?

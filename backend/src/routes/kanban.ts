@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
 
 const router = Router();
 
@@ -21,10 +22,17 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
       where: {
         OR: [
           { status: { in: ['AGUARDANDO', 'EM_AVALIACAO', 'EM_LAVAGEM', 'EM_DETALHAMENTO', 'PRONTO'] } },
-          { status: 'ENTREGUE', entryDate: { gte: startOfToday } },
+          {
+            status: 'ENTREGUE',
+            OR: [
+              { entryDate: { gte: startOfToday } },
+              { finishDate: { gte: startOfToday } },
+              { updatedAt: { gte: startOfToday } },
+            ],
+          },
         ],
       },
-      orderBy: { entryDate: 'asc' },
+      orderBy: [{ updatedAt: 'desc' }, { entryDate: 'desc' }],
       take: 200,
       include: {
         customer: true,
@@ -41,7 +49,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
       orders: orders.filter((o) => o.status === lane.id),
     }));
 
-    res.json({ lanes, totalCount: orders.length });
+    res.json(await enrichWithVehicleTypes({ lanes, totalCount: orders.length }));
   } catch (err) {
     next(err);
   }

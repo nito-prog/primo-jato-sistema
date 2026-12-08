@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { apiRequest } from '../services/api';
 import { Customer, Vehicle } from '../types';
 import { formatCurrency } from '../utils/currency';
+import { VEHICLE_TYPE_OPTIONS, getVehicleTypeShort } from '../utils/vehicleTypes';
 import { OrderDeleteModal } from '../components/OrderDeleteModal';
 import { OrderEditModal } from '../components/OrderEditModal';
 
@@ -15,6 +16,7 @@ export const CustomerDetailPage: React.FC = () => {
   // New vehicle modal state
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [plate, setPlate] = useState('');
+  const [vehType, setVehType] = useState('CARRO');
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [color, setColor] = useState('');
@@ -40,6 +42,7 @@ export const CustomerDetailPage: React.FC = () => {
   // Edit vehicle modal state
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [editVehPlate, setEditVehPlate] = useState('');
+  const [editVehType, setEditVehType] = useState('CARRO');
   const [editVehBrand, setEditVehBrand] = useState('');
   const [editVehModel, setEditVehModel] = useState('');
   const [editVehColor, setEditVehColor] = useState('');
@@ -141,6 +144,7 @@ export const CustomerDetailPage: React.FC = () => {
         body: JSON.stringify({
           customerId: id,
           plate,
+          vehicleType: vehType,
           brand,
           model,
           color,
@@ -149,6 +153,7 @@ export const CustomerDetailPage: React.FC = () => {
       });
       setShowVehicleModal(false);
       setPlate('');
+      setVehType('CARRO');
       setBrand('');
       setModel('');
       setColor('');
@@ -161,6 +166,7 @@ export const CustomerDetailPage: React.FC = () => {
   const handleOpenEditVehicle = (v: Vehicle) => {
     setEditingVehicle(v);
     setEditVehPlate(v.plate || '');
+    setEditVehType(v.vehicleType || 'CARRO');
     setEditVehBrand(v.brand || '');
     setEditVehModel(v.model || '');
     setEditVehColor(v.color || '');
@@ -178,6 +184,7 @@ export const CustomerDetailPage: React.FC = () => {
         method: 'PUT',
         body: JSON.stringify({
           plate: editVehPlate,
+          vehicleType: editVehType,
           brand: editVehBrand,
           model: editVehModel,
           color: editVehColor,
@@ -416,9 +423,14 @@ export const CustomerDetailPage: React.FC = () => {
                   >
                     <div className="flex justify-between items-start">
                       <div>
-                        <span className="font-mono font-bold text-xs text-main-gold bg-surface-container-lowest px-2 py-0.5 rounded border border-main-gold/30 block w-max">
-                          {v.plate}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-xs text-main-gold bg-surface-container-lowest px-2 py-0.5 rounded border border-main-gold/30 block w-max">
+                            {v.plate}
+                          </span>
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-main-gold/15 text-main-gold border border-main-gold/30">
+                            {getVehicleTypeShort(v.vehicleType)}
+                          </span>
+                        </div>
                         <p className="font-semibold text-xs text-brand-white mt-1">
                           {v.brand} {v.model}
                         </p>
@@ -803,18 +815,36 @@ export const CustomerDetailPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddVehicle} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="text-outline font-semibold block mb-1">
-                  Placa (Antiga ou Mercosul) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="BRA2E19 ou ABC-1234"
-                  value={plate}
-                  onChange={(e) => setPlate(e.target.value.toUpperCase())}
-                  className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-outline font-semibold block mb-1">
+                    Tipo de Veículo *
+                  </label>
+                  <select
+                    value={vehType}
+                    onChange={(e) => setVehType(e.target.value)}
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                  >
+                    {VEHICLE_TYPE_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-outline font-semibold block mb-1">
+                    Placa (Antiga ou Mercosul) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="BRA2E19 ou ABC-1234"
+                    value={plate}
+                    onChange={(e) => setPlate(e.target.value.toUpperCase())}
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -908,17 +938,35 @@ export const CustomerDetailPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveVehicle} className="p-5 space-y-3 text-xs">
-              <div>
-                <label className="text-outline font-semibold block mb-1">
-                  Placa (Antiga ou Mercosul) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editVehPlate}
-                  onChange={(e) => setEditVehPlate(e.target.value.toUpperCase())}
-                  className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-outline font-semibold block mb-1">
+                    Tipo de Veículo *
+                  </label>
+                  <select
+                    value={editVehType}
+                    onChange={(e) => setEditVehType(e.target.value)}
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                  >
+                    {VEHICLE_TYPE_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-outline font-semibold block mb-1">
+                    Placa (Antiga ou Mercosul) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editVehPlate}
+                    onChange={(e) => setEditVehPlate(e.target.value.toUpperCase())}
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-3 py-1.5 text-brand-white font-mono uppercase focus:outline-none focus:border-main-gold"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { generateUniqueVehicleCode } from '../utils/codeGenerator';
+import { enrichWithVehicleTypes, setVehicleTypeInDb, VEHICLE_TYPES } from '../utils/vehicleTypes';
 
 const router = Router();
 
@@ -20,12 +21,17 @@ export function isValidBrazilianPlate(plate: string): boolean {
 
 const vehicleSchema = z.object({
   plate: z.string().min(7, 'Placa inválida').max(8),
+  vehicleType: z.string().optional().default('CARRO'),
   brand: z.string().min(2, 'Marca é obrigatória'),
   model: z.string().min(2, 'Modelo é obrigatório'),
   color: z.string().min(2, 'Cor é obrigatória'),
   year: z.number().int().optional(),
   customerId: z.string().min(1, 'Cliente vinculado é obrigatório'),
   notes: z.string().optional(),
+});
+
+router.get('/types', authMiddleware, (_req, res) => {
+  res.json(VEHICLE_TYPES);
 });
 
 // List all vehicles with search
@@ -67,7 +73,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
       },
     });
 
-    res.json(vehicles);
+    res.json(await enrichWithVehicleTypes(vehicles));
   } catch (err) {
     next(err);
   }
@@ -98,7 +104,7 @@ router.get('/check-plate/:plate', authMiddleware, async (req: AuthenticatedReque
     });
 
     if (existing) {
-      res.json({ exists: true, vehicle: existing });
+      res.json({ exists: true, vehicle: await enrichWithVehicleTypes(existing) });
       return;
     }
 
@@ -158,18 +164,20 @@ router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response
       },
     });
 
+    const savedType = await setVehicleTypeInDb(vehicle.id, data.vehicleType);
+
     await prisma.auditLog.create({
       data: {
         userId: req.user?.id,
         action: 'CREATE',
         resource: 'Vehicle',
         resourceId: vehicle.id,
-        detailsJson: JSON.stringify({ plate: cleanPlate, code: vehicle.code }),
+        detailsJson: JSON.stringify({ plate: cleanPlate, code: vehicle.code, vehicleType: savedType }),
         ipAddress: req.ip || '127.0.0.1',
       },
     });
 
-    res.status(201).json(vehicle);
+    res.status(201).json({ ...vehicle, vehicleType: savedType });
   } catch (err) {
     next(err);
   }
@@ -229,18 +237,22 @@ router.put('/:id', authMiddleware, async (req: AuthenticatedRequest, res: Respon
       data: updateData,
     });
 
+    if (data.vehicleType !== undefined) {
+      await setVehicleTypeInDb(updated.id, data.vehicleType);
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: req.user?.id,
         action: 'UPDATE',
         resource: 'Vehicle',
         resourceId: updated.id,
-        detailsJson: JSON.stringify(updateData),
+        detailsJson: JSON.stringify({ ...updateData, vehicleType: data.vehicleType }),
         ipAddress: req.ip || '127.0.0.1',
       },
     });
 
-    res.json(updated);
+    res.json(await enrichWithVehicleTypes(updated));
   } catch (err) {
     next(err);
   }

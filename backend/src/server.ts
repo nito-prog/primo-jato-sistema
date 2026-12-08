@@ -18,6 +18,7 @@ import appointmentRoutes from './routes/appointments';
 import expensesRoutes from './routes/expenses';
 import billingRoutes from './routes/billing';
 import quotesRoutes from './routes/quotes';
+import extraServicesRoutes from './routes/extraServices';
 import { errorHandler } from './middlewares/errorHandler';
 import { invalidateCache, shortCache } from './middlewares/cache';
 import { rateLimit, securityHeaders } from './middlewares/security';
@@ -78,6 +79,7 @@ app.use('/api/team', teamRoutes);
 app.use('/api/fiscal', authMiddleware, requirePermission('FISCAL_MANAGE'), fiscalRoutes);
 app.use('/api/appointments', authMiddleware, requirePermission('APPOINTMENTS_MANAGE'), appointmentRoutes);
 app.use('/api/expenses', expensesRoutes);
+app.use('/api/extra-services', extraServicesRoutes);
 app.use('/api/billing', authMiddleware, requirePermission('CUSTOMERS_MANAGE'), billingRoutes);
 app.use('/api/quotes', authMiddleware, requirePermission('ORDERS_CREATE'), quotesRoutes);
 

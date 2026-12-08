@@ -6,6 +6,7 @@ import { WhatsAppModal } from '../components/WhatsAppModal';
 import { OrderDeleteModal } from '../components/OrderDeleteModal';
 import { OrderEditModal } from '../components/OrderEditModal';
 import { formatCurrency } from '../utils/currency';
+import { getVehicleTypeShort } from '../utils/vehicleTypes';
 
 interface KanbanLane {
   id: string;
@@ -24,7 +25,7 @@ export const KanbanPage: React.FC = () => {
 
   const fetchKanban = async () => {
     try {
-      const data = await apiRequest<{ lanes: KanbanLane[] }>('/kanban');
+      const data = await apiRequest<{ lanes: KanbanLane[] }>('/kanban', { forceRefresh: true });
       setLanes(data.lanes);
     } catch (err) {
       console.error('Erro ao carregar kanban:', err);
@@ -166,9 +167,14 @@ export const KanbanPage: React.FC = () => {
                           {/* Top: Plate & Box */}
                           <div className="flex justify-between items-start">
                             <div>
-                              <span className="font-mono font-bold text-xs text-main-gold bg-surface-container-highest px-2 py-0.5 rounded border border-main-gold/30 block w-max">
-                                {order.vehicle.plate}
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono font-bold text-xs text-main-gold bg-surface-container-highest px-2 py-0.5 rounded border border-main-gold/30 block w-max">
+                                  {order.vehicle.plate}
+                                </span>
+                                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-main-gold/15 text-main-gold border border-main-gold/30">
+                                  {getVehicleTypeShort(order.vehicle.vehicleType)}
+                                </span>
+                              </div>
                               <p className="font-semibold text-xs text-brand-white mt-1">
                                 {order.vehicle.brand} {order.vehicle.model}
                               </p>

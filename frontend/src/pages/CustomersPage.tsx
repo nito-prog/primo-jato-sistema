@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from '../services/api';
 import { Customer } from '../types';
+import { VEHICLE_TYPE_OPTIONS } from '../utils/vehicleTypes';
 
 export const CustomersPage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,6 +23,7 @@ export const CustomersPage: React.FC = () => {
 
   // Optional vehicle fields inside New Customer modal
   const [vehPlate, setVehPlate] = useState('');
+  const [vehType, setVehType] = useState('CARRO');
   const [vehBrand, setVehBrand] = useState('');
   const [vehModel, setVehModel] = useState('');
   const [vehColor, setVehColor] = useState('');
@@ -155,6 +157,7 @@ export const CustomersPage: React.FC = () => {
             body: JSON.stringify({
               customerId: createdCustomer.id,
               plate: vehPlate.trim().toUpperCase(),
+              vehicleType: vehType,
               brand: vehBrand.trim(),
               model: vehModel.trim(),
               color: vehColor.trim(),
@@ -179,6 +182,7 @@ export const CustomersPage: React.FC = () => {
       setAddress('');
       setNotes('');
       setVehPlate('');
+      setVehType('CARRO');
       setVehBrand('');
       setVehModel('');
       setVehColor('');
@@ -617,7 +621,23 @@ export const CustomersPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="text-outline font-semibold block mb-1">
+                      Tipo de Veículo
+                    </label>
+                    <select
+                      value={vehType}
+                      onChange={(e) => setVehType(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white focus:outline-none focus:border-main-gold"
+                    >
+                      {VEHICLE_TYPE_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div>
                     <label className="text-outline font-semibold block mb-1">
                       Placa (Antiga ou Mercosul)

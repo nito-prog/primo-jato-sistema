@@ -463,9 +463,14 @@ export const FinancialPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between">
-            <span>OS de Serviços: {formatCurrency(summary?.revenue.totalOsRevenue || 0)}</span>
-            <span className="flex items-center gap-1 group-hover:text-color-success transition-colors">
+          <div className="text-[10px] text-outline border-t border-surface-container-highest/60 pt-2 flex items-center justify-between gap-2">
+            <span className="truncate">
+              OS: {formatCurrency(summary?.revenue.totalOsRevenue || 0)}
+              {(summary?.extraServices?.totalCharged || 0) > 0 && (
+                <> • Extras: {formatCurrency(summary?.extraServices?.totalCharged || 0)}</>
+              )}
+            </span>
+            <span className="flex items-center gap-1 group-hover:text-color-success transition-colors shrink-0">
               {summary?.revenue.serviceOrdersCount || 0} OS
               <span className="material-symbols-outlined text-xs">open_in_new</span>
             </span>
@@ -1255,6 +1260,7 @@ export const FinancialPage: React.FC = () => {
       {/* MODAL DE DETALHAMENTO DOS CARDS KPI */}
       {detailBoxModal && (() => {
         const osList = summary?.serviceOrdersList || [];
+        const extraList = summary?.extraServicesList || [];
         const manualRevenues = expenses.filter((e) => e.category.startsWith('RECEITA'));
         const expenseOnly = expenses.filter((e) => !e.category.startsWith('RECEITA'));
         const pendingExpensesList = expenseOnly.filter((e) => e.status === 'PENDENTE');
@@ -1357,15 +1363,51 @@ export const FinancialPage: React.FC = () => {
           };
         });
 
+        const extraRevRows: UnifiedRow[] = extraList.map((es) => ({
+          uid: `es-rev-${es.id}`,
+          kind: 'MANUAL_REVENUE',
+          date: es.serviceDate,
+          title: `${es.description} (Lucro: ${formatCurrency(es.profitValue)})`,
+          subtitle: [es.customerName || 'Avulso', es.vehiclePlate, es.vehicleModel]
+            .filter(Boolean)
+            .join(' • '),
+          categoryLabel: `Outro Serviço (${es.category})`,
+          paymentMethod: es.paymentMethod || '—',
+          status: es.paymentStatus,
+          amount: Number(es.totalCharged || 0),
+          signedAmount: Number(es.totalCharged || 0),
+        }));
+
+        const extraCostRows: UnifiedRow[] = extraList
+          .map((es) => {
+            const cost =
+              Number(es.costValue || 0) +
+              (es.laborType === 'CUSTO' ? Number(es.laborValue || 0) : 0);
+            if (cost <= 0) return null;
+            return {
+              uid: `es-cost-${es.id}`,
+              kind: 'EXPENSE' as const,
+              date: es.serviceDate,
+              title: `Custo Outro Serviço: ${es.description}`,
+              subtitle: [es.customerName, es.vehiclePlate].filter(Boolean).join(' • ') || es.category,
+              categoryLabel: 'Custo Outros Serviços',
+              paymentMethod: es.paymentMethod || '—',
+              status: 'PAGO',
+              amount: cost,
+              signedAmount: -cost,
+            };
+          })
+          .filter(Boolean) as UnifiedRow[];
+
         let rows: UnifiedRow[] = [];
         if (detailBoxModal === 'REVENUE') {
-          rows = [...osRows, ...manualRevRows];
+          rows = [...osRows, ...manualRevRows, ...extraRevRows];
           if (detailSubFilter === 'OS') rows = rows.filter((r) => r.kind === 'OS');
           if (detailSubFilter === 'MANUAL') rows = rows.filter((r) => r.kind === 'MANUAL_REVENUE');
         } else if (detailBoxModal === 'EXPENSES') {
-          rows = [...expenseRows];
+          rows = [...expenseRows, ...extraCostRows];
         } else if (detailBoxModal === 'CASH_BALANCE') {
-          rows = [...osRows, ...manualRevRows, ...expenseRows];
+          rows = [...osRows, ...manualRevRows, ...extraRevRows, ...expenseRows, ...extraCostRows];
           if (detailSubFilter === 'IN') rows = rows.filter((r) => r.signedAmount >= 0);
           if (detailSubFilter === 'OUT') rows = rows.filter((r) => r.signedAmount < 0);
         } else if (detailBoxModal === 'PENDING') {

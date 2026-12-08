@@ -43,6 +43,7 @@ export interface Vehicle {
   id: string;
   code: string;
   plate: string;
+  vehicleType?: string;
   brand: string;
   model: string;
   color: string;
@@ -102,6 +103,8 @@ export interface ServiceOrder {
   status: 'AGUARDANDO' | 'EM_AVALIACAO' | 'EM_LAVAGEM' | 'EM_DETALHAMENTO' | 'PRONTO' | 'ENTREGUE' | 'CANCELADO';
   entryDate: string;
   finishDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
   notes?: string;
   photos?: string;
   whatsappStatus: 'NAO_ENVIADO' | 'ENVIADO' | 'FALHA';
@@ -198,12 +201,79 @@ export interface BiReportData {
     paidRevenue: number;
     pendingRevenue: number;
     ticketMedio: number;
+    combinedRevenue?: number;
+    combinedProfit?: number;
+  };
+  extraServices?: {
+    totalCount: number;
+    totalCost: number;
+    totalSale: number;
+    totalLabor: number;
+    totalCharged: number;
+    totalProfit: number;
+    paidTotal: number;
+    pendingTotal: number;
+    byCategory: {
+      categoryId: string;
+      label: string;
+      color: string;
+      count: number;
+      totalCost: number;
+      totalSale: number;
+      totalLabor: number;
+      totalCharged: number;
+      totalProfit: number;
+    }[];
+    items: ExtraServiceOrder[];
   };
   paymentMethods: Record<string, number>;
   topServices: { name: string; count: number; revenue: number }[];
   statusCounts: Record<string, number>;
   timelineData: { date: string; revenue: number; count: number }[];
   orders?: BiReportOrder[];
+}
+
+export interface ExtraServiceCategory {
+  id: string;
+  label: string;
+  icon: string;
+  color: string;
+}
+
+export interface ExtraServiceItem {
+  category: string;
+  categoryLabel?: string;
+  description: string;
+  costValue: number;
+  saleValue: number;
+  laborValue: number;
+  laborType: 'RECEITA' | 'CUSTO';
+  totalCharged?: number;
+  profitValue?: number;
+}
+
+export interface ExtraServiceOrder {
+  id: string;
+  serviceDate: string;
+  category: string;
+  description: string;
+  customerName?: string | null;
+  vehiclePlate?: string | null;
+  vehicleModel?: string | null;
+  costValue: number;
+  saleValue: number;
+  laborValue: number;
+  laborType: 'RECEITA' | 'CUSTO';
+  totalCharged: number;
+  profitValue: number;
+  paymentStatus: 'PAGO' | 'PENDENTE';
+  paymentMethod?: string | null;
+  notes?: string | null;
+  linkedOrderId?: string | null;
+  linkedOrderNumber?: string | null;
+  items?: ExtraServiceItem[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ExpenseCategory {
@@ -243,12 +313,24 @@ export interface FinancialSummary {
     totalOsRevenue: number;
     manualRevenuePaid: number;
     manualRevenuePending: number;
+    extraServicesPaid?: number;
+    extraServicesPending?: number;
+    totalExtraServicesRevenue?: number;
     serviceOrdersCount: number;
+  };
+  extraServices?: {
+    count: number;
+    totalCharged: number;
+    paidTotal: number;
+    pendingTotal: number;
+    totalCost: number;
+    totalProfit: number;
   };
   expenses: {
     totalExpenses: number;
     paidExpenses: number;
     pendingExpenses: number;
+    extraServicesCost?: number;
     expensesCount: number;
     pendingCount: number;
   };
@@ -286,6 +368,7 @@ export interface FinancialSummary {
     customer?: { id: string; name: string; code: string } | null;
     vehicle?: { plate: string; brand: string; model: string } | null;
   }[];
+  extraServicesList?: ExtraServiceOrder[];
 }
 
 export interface CorporateCustomerOrder {

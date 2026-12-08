@@ -4,6 +4,7 @@ import { prisma } from '../prisma';
 import { authMiddleware, requirePermission, AuthenticatedRequest } from '../middlewares/auth';
 import { recordLoyaltyPoint } from './loyalty';
 import { generateUniqueOrderNumber } from '../utils/codeGenerator';
+import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
 
 const router = Router();
 
@@ -82,7 +83,7 @@ router.get('/', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (req:
 
     const orders = await prisma.serviceOrder.findMany({
       where,
-      orderBy: { entryDate: 'desc' },
+      orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }],
       take: limit,
       include: {
         customer: { select: { id: true, code: true, name: true, phone: true, whatsapp: true } },
@@ -96,7 +97,7 @@ router.get('/', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (req:
       },
     });
 
-    res.json(orders);
+    res.json(await enrichWithVehicleTypes(orders));
   } catch (err) {
     next(err);
   }
@@ -133,7 +134,7 @@ router.get('/:id', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (r
       return;
     }
 
-    res.json(order);
+    res.json(await enrichWithVehicleTypes(order));
   } catch (err) {
     next(err);
   }
@@ -228,7 +229,7 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
       },
     });
 
-    res.status(201).json(order);
+    res.status(201).json(await enrichWithVehicleTypes(order));
   } catch (err) {
     next(err);
   }

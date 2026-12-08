@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+import { ensureExtraServicesTable } from './extraServices';
 
 const router = Router();
 
@@ -181,15 +182,46 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
       .filter((e) => e.status === 'PENDENTE')
       .reduce((acc, e) => acc + e.amount, 0);
 
-    // Totais de Receitas (Faturamento)
-    const totalRevenuePaid = osRevenuePaid + manualRevenuePaid;
-    const totalRevenuePending = osRevenuePending + manualRevenuePending;
+    // 3. Buscar Outros Serviços (Pintura, Adesivagem, Lâmpadas, Elétrica, etc.)
+    await ensureExtraServicesTable();
+    const extraServices = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT * FROM "ExtraServiceOrder"
+       WHERE "serviceDate" >= $1 AND "serviceDate" <= $2
+       ORDER BY "serviceDate" DESC`,
+      startDate,
+      endDate
+    );
+
+    const extraServicesPaid = extraServices
+      .filter((e) => e.paymentStatus === 'PAGO')
+      .reduce((acc, e) => acc + Number(e.totalCharged || 0), 0);
+
+    const extraServicesPending = extraServices
+      .filter((e) => e.paymentStatus === 'PENDENTE')
+      .reduce((acc, e) => acc + Number(e.totalCharged || 0), 0);
+
+    const totalExtraServicesRevenue = extraServicesPaid + extraServicesPending;
+
+    const extraServicesCost = extraServices.reduce(
+      (acc, e) => acc + Number(e.costValue || 0) + (e.laborType === 'CUSTO' ? Number(e.laborValue || 0) : 0),
+      0
+    );
+
+    const extraServicesProfit = extraServices.reduce(
+      (acc, e) => acc + Number(e.profitValue || 0),
+      0
+    );
+
+    // Totais de Receitas (Faturamento Geral = O.S. + Receitas Avulsas + Outros Serviços)
+    const totalRevenuePaid = osRevenuePaid + manualRevenuePaid + extraServicesPaid;
+    const totalRevenuePending = osRevenuePending + manualRevenuePending + extraServicesPending;
     const totalRevenue = totalRevenuePaid + totalRevenuePending;
 
-    // Totais de Despesas (Gastos)
-    const paidExpenses = expenseItems
-      .filter((e) => e.status === 'PAGO')
-      .reduce((acc, e) => acc + e.amount, 0);
+    // Totais de Despesas (Gastos = Despesas lançadas + Custo de peças/terceiros dos Outros Serviços)
+    const paidExpenses =
+      expenseItems
+        .filter((e) => e.status === 'PAGO')
+        .reduce((acc, e) => acc + e.amount, 0) + extraServicesCost;
 
     const pendingExpenses = expenseItems
       .filter((e) => e.status === 'PENDENTE')
@@ -258,6 +290,16 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
       }
     });
 
+    // Adiciona Outros Serviços no fluxo diário
+    extraServices.forEach((es) => {
+      const dt = new Date(es.serviceDate);
+      const d = dt.toISOString().split('T')[0];
+      if (!dailyMap[d]) dailyMap[d] = { date: d, revenue: 0, expense: 0, balance: 0 };
+      dailyMap[d].revenue += Number(es.totalCharged || 0);
+      const esCost = Number(es.costValue || 0) + (es.laborType === 'CUSTO' ? Number(es.laborValue || 0) : 0);
+      dailyMap[d].expense += esCost;
+    });
+
     // Calcula saldo diário
     const dailyTimeline = Object.values(dailyMap)
       .map((item) => ({ ...item, balance: item.revenue - item.expense }))
@@ -276,12 +318,24 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
         totalOsRevenue,
         manualRevenuePaid,
         manualRevenuePending,
+        extraServicesPaid,
+        extraServicesPending,
+        totalExtraServicesRevenue,
         serviceOrdersCount: serviceOrders.length,
+      },
+      extraServices: {
+        count: extraServices.length,
+        totalCharged: totalExtraServicesRevenue,
+        paidTotal: extraServicesPaid,
+        pendingTotal: extraServicesPending,
+        totalCost: extraServicesCost,
+        totalProfit: extraServicesProfit,
       },
       expenses: {
         totalExpenses,
         paidExpenses,
         pendingExpenses,
+        extraServicesCost,
         expensesCount: expenseItems.length,
         pendingCount: expenseItems.filter((e) => e.status === 'PENDENTE').length,
       },
@@ -294,6 +348,7 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
       categoryBreakdown,
       dailyTimeline,
       serviceOrdersList: serviceOrders.filter((o) => o.status !== 'CANCELADO'),
+      extraServicesList: extraServices,
     });
   } catch (err) {
     next(err);

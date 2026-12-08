@@ -44,7 +44,7 @@ export const ReportsBIPage: React.FC = () => {
       if (p === 'custom' || (start && end && (p !== 'today' && p !== '7d' && p !== '30d' && p !== 'month' && p !== 'all'))) {
         url = `/reports/bi?startDate=${start}&endDate=${end}`;
       }
-      const report = await apiRequest<BiReportData>(url);
+      const report = await apiRequest<BiReportData>(url, { forceRefresh: true });
       setData(report);
     } catch (err) {
       console.error('Erro ao carregar dados de BI:', err);
@@ -298,7 +298,7 @@ export const ReportsBIPage: React.FC = () => {
               </p>
             </div>
             <div className="bg-graphite-black border border-dark-gold/50 p-3.5 rounded-xl space-y-1 shadow-gold-glow">
-              <span className="text-[10px] font-bold uppercase text-main-gold">Receita Líquida</span>
+              <span className="text-[10px] font-bold uppercase text-main-gold">Receita O.S.</span>
               <p className="font-headline font-black text-base text-bright-gold font-mono">
                 {formatCurrency(data.summary.netRevenue)}
               </p>
@@ -314,6 +314,47 @@ export const ReportsBIPage: React.FC = () => {
               <p className="font-headline font-black text-base text-brand-white font-mono">
                 {formatCurrency(data.summary.ticketMedio)}
               </p>
+            </div>
+          </div>
+
+          {/* Soma Geral (Lava Jato + Outros Serviços) */}
+          <div className="bg-graphite-black border-2 border-main-gold/50 bg-gradient-to-r from-main-gold/10 via-transparent to-color-success/10 p-4 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-outline block">
+                Lava Jato (O.S.)
+              </span>
+              <p className="font-headline font-black text-lg text-brand-white font-mono mt-0.5">
+                {formatCurrency(data.summary.netRevenue)}
+              </p>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400 block">
+                Outros Serviços ({data.extraServices?.totalCount || 0})
+              </span>
+              <p className="font-headline font-black text-lg text-blue-400 font-mono mt-0.5">
+                {formatCurrency(data.extraServices?.totalCharged || 0)}
+              </p>
+              <span className="text-[10px] text-color-success">
+                Lucro líquido: {formatCurrency(data.extraServices?.totalProfit || 0)}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-bright-gold block">
+                Soma Geral Faturada
+              </span>
+              <p className="font-headline font-black text-xl text-bright-gold font-mono mt-0.5">
+                {formatCurrency(data.summary.combinedRevenue ?? data.summary.netRevenue)}
+              </p>
+              <span className="text-[10px] text-brand-gray">O.S. + Outros Serviços</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-color-success block">
+                Ganho Geral (O.S. + Lucro Extras)
+              </span>
+              <p className="font-headline font-black text-xl text-color-success font-mono mt-0.5">
+                {formatCurrency(data.summary.combinedProfit ?? data.summary.netRevenue)}
+              </p>
+              <span className="text-[10px] text-brand-gray">Já descontando custos dos extras</span>
             </div>
           </div>
 
@@ -493,6 +534,120 @@ export const ReportsBIPage: React.FC = () => {
                         Nenhuma ordem de serviço encontrada para este intervalo de datas.
                       </td>
                     </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Relatório Separado: Outros Serviços */}
+          <div className="bg-graphite-black border border-blue-500/40 rounded-xl overflow-hidden">
+            <div className="p-4 border-b border-surface-container-highest bg-surface-container-high flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-blue-400">build_circle</span>
+                <div>
+                  <h3 className="font-headline font-bold text-sm text-brand-white">
+                    Relatório Separado — Outros Serviços (Pintura, Adesivagem, Lâmpadas, Elétrica, etc.)
+                  </h3>
+                  <p className="text-[11px] text-brand-gray">
+                    Custo, venda, mão de obra e lucro líquido dos serviços extras no período
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-brand-gray">
+                  Custo: <strong className="text-color-error">{formatCurrency(data.extraServices?.totalCost || 0)}</strong>
+                </span>
+                <span className="text-brand-gray">
+                  Venda: <strong className="text-brand-white">{formatCurrency(data.extraServices?.totalSale || 0)}</strong>
+                </span>
+                <span className="text-brand-gray">
+                  Mão de Obra: <strong className="text-blue-400">{formatCurrency(data.extraServices?.totalLabor || 0)}</strong>
+                </span>
+                <span className="text-brand-gray">
+                  Total Cobrado: <strong className="text-brand-white">{formatCurrency(data.extraServices?.totalCharged || 0)}</strong>
+                </span>
+                <span className="px-2 py-0.5 rounded bg-color-success/15 text-color-success font-bold">
+                  Lucro: {formatCurrency(data.extraServices?.totalProfit || 0)}
+                </span>
+              </div>
+            </div>
+
+            {data.extraServices && data.extraServices.byCategory.length > 0 && (
+              <div className="p-4 border-b border-surface-container-highest grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {data.extraServices.byCategory.map((cat) => (
+                  <div
+                    key={cat.categoryId}
+                    className="p-3 rounded-lg bg-surface-container-lowest border border-surface-container-highest text-xs"
+                  >
+                    <div className="flex items-center justify-between font-bold text-brand-white">
+                      <span>{cat.label}</span>
+                      <span className="text-[10px] text-outline">{cat.count}x</span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                      <span className="text-brand-gray">Cobrado: {formatCurrency(cat.totalCharged)}</span>
+                      <span className="text-color-success font-bold">Lucro: {formatCurrency(cat.totalProfit)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-surface-container-highest bg-surface-container text-outline uppercase text-[10px]">
+                    <th className="py-2.5 px-4">Data</th>
+                    <th className="py-2.5 px-4">Tipo / Descrição</th>
+                    <th className="py-2.5 px-4">Cliente / Placa</th>
+                    <th className="py-2.5 px-4 text-right">Custo</th>
+                    <th className="py-2.5 px-4 text-right">Venda</th>
+                    <th className="py-2.5 px-4 text-right">Mão de Obra</th>
+                    <th className="py-2.5 px-4 text-right">Cobrado</th>
+                    <th className="py-2.5 px-4 text-right">Lucro</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-container-highest/50">
+                  {(!data.extraServices || data.extraServices.items.length === 0) ? (
+                    <tr>
+                      <td colSpan={8} className="py-6 text-center text-brand-gray">
+                        Nenhum serviço extra lançado neste período.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.extraServices.items.map((item) => (
+                      <tr key={item.id} className="hover:bg-surface-container/30">
+                        <td className="py-2.5 px-4 font-mono text-brand-gray">
+                          {new Date(item.serviceDate).toLocaleDateString('pt-BR')}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="text-[10px] font-bold text-blue-400 block">{item.category}</span>
+                          <span className="text-brand-white font-medium">{item.description}</span>
+                        </td>
+                        <td className="py-2.5 px-4 text-brand-gray">
+                          {item.customerName || 'Avulso'}{item.vehiclePlate ? ` • ${item.vehiclePlate}` : ''}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-color-error">
+                          {formatCurrency(item.costValue)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-brand-white">
+                          {formatCurrency(item.saleValue)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-blue-400">
+                          {formatCurrency(item.laborValue)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-bold text-brand-white">
+                          {formatCurrency(item.totalCharged)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-4 text-right font-mono font-bold ${
+                            item.profitValue >= 0 ? 'text-bright-gold' : 'text-color-error'
+                          }`}
+                        >
+                          {formatCurrency(item.profitValue)}
+                        </td>
+                      </tr>
+                    ))
                   )}
                 </tbody>
               </table>

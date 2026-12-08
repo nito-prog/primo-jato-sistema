@@ -19,6 +19,7 @@ import { FinancialPage } from './pages/FinancialPage';
 import { CorporateBillingPage } from './pages/CorporateBillingPage';
 import { QuotesPage } from './pages/QuotesPage';
 import { PendingOrdersPage } from './pages/PendingOrdersPage';
+import { ExtraServicesPage } from './pages/ExtraServicesPage';
 import { Permission } from './types';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -77,6 +78,7 @@ export const App: React.FC = () => {
             <Route path="minha-conta" element={<AccountPage />} />
             <Route path="nova-os" element={<PermissionRoute permission="ORDERS_CREATE"><NewOrderPage /></PermissionRoute>} />
             <Route path="orcamentos" element={<PermissionRoute permission="ORDERS_CREATE"><QuotesPage /></PermissionRoute>} />
+            <Route path="outros-servicos" element={<PermissionRoute permission="ORDERS_CREATE"><ExtraServicesPage /></PermissionRoute>} />
             <Route path="kanban" element={<PermissionRoute permission="KANBAN_MANAGE"><KanbanPage /></PermissionRoute>} />
             <Route path="financeiro" element={<PermissionRoute permission="FINANCIAL_MANAGE"><FinancialPage /></PermissionRoute>} />
             <Route path="pendentes" element={<PermissionRoute permission="ORDERS_CREATE"><PendingOrdersPage /></PermissionRoute>} />

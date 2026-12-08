@@ -43,9 +43,10 @@ export const DashboardPage: React.FC = () => {
     try {
       setLoading(true);
       const [ordersData, loyaltyData] = await Promise.all([
-        apiRequest<ServiceOrder[]>('/orders'),
+        apiRequest<ServiceOrder[]>('/orders', { forceRefresh: true }),
         apiRequest<{ activeCycles: any[]; pendingRewards: any[]; recentTransactions: any[] }>(
-          '/loyalty/overview'
+          '/loyalty/overview',
+          { forceRefresh: true }
         ).catch(() => ({ activeCycles: [], pendingRewards: [], recentTransactions: [] })),
       ]);
       setOrders(ordersData);
@@ -499,7 +500,15 @@ export const DashboardPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-container-highest/50">
-                {orders.slice(0, 5).map((order) => {
+                {[...orders]
+                  .sort((a, b) => {
+                    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                    if (tb !== ta) return tb - ta;
+                    return (b.orderNumber || '').localeCompare(a.orderNumber || '');
+                  })
+                  .slice(0, 6)
+                  .map((order) => {
                   const badge = getStatusBadge(order.status);
                   return (
                     <tr key={order.id} className="hover:bg-surface-container/50 transition">
