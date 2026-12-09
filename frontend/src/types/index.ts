@@ -491,3 +491,82 @@ export interface Quote {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface BreakEvenFixedCost {
+  id: string;
+  name: string;
+  category: string;
+  monthlyAmount: number;
+  active: boolean;
+  notes?: string | null;
+}
+
+export interface BreakEvenPayrollMember {
+  id: string;
+  name: string;
+  role: string;
+  weeklyAmount: number;
+  active: boolean;
+  notes?: string | null;
+}
+
+export interface BreakEvenPeriodBreakdown {
+  osPaid: number;
+  osPending: number;
+  osCount: number;
+  extraPaid: number;
+  extraPending: number;
+  extraCost: number;
+  extraProfit: number;
+  extraCount: number;
+  manualPaid: number;
+  manualPending: number;
+  manualCount: number;
+  corporateFixedPaid: number;
+  corporateFixedPending: number;
+  corporateFixedCount: number;
+  totalPaid: number;
+  totalPending: number;
+  totalAll: number;
+}
+
+export interface BreakEvenPeriodMetrics {
+  label: string;
+  startDate: string;
+  endDate: string;
+  faturado: number;
+  metaMinima: number;
+  faltaFaturar: number;
+  excedente: number;
+  percentualAtingido: number;
+  atingiuEquilibrio: boolean;
+  breakdown: BreakEvenPeriodBreakdown;
+}
+
+export interface BreakEvenOverviewResponse {
+  generatedAt: string;
+  config: {
+    operatingDaysPerMonth: number;
+    weekStartDay: number;
+    revenueMode: 'ALL' | 'PAID';
+    weeksPerMonthFactor: number;
+  };
+  costsStructure: {
+    structuralMonthlyTotal: number;
+    weeklyPayrollTotal: number;
+    activeEmployeesCount: number;
+    monthlyPayrollEquivalent: number;
+    totalMonthlyFixedCost: number;
+    weeklyFixedCost: number;
+    dailyFixedCost: number;
+    dailyReference26Days: number;
+    dailyReference30Days: number;
+  };
+  periods: {
+    day: BreakEvenPeriodMetrics;
+    week: BreakEvenPeriodMetrics;
+    month: BreakEvenPeriodMetrics;
+  };
+  fixedCosts: BreakEvenFixedCost[];
+  payrollMembers: BreakEvenPayrollMember[];
+}

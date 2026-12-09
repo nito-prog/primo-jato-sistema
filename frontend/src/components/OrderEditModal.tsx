@@ -7,6 +7,7 @@ import { CurrencyInput } from './CurrencyInput';
 interface EditableOrderItem {
   serviceId: string;
   serviceName: string;
+  customName?: string;
   quantity: number;
   originalPrice: number;
   adjustedPrice: number;
@@ -40,6 +41,8 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [discountJustification, setDiscountJustification] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [customItemName, setCustomItemName] = useState<string>('');
+  const [customItemPrice, setCustomItemPrice] = useState<number>(0);
 
   useEffect(() => {
     if (isOpen && orderId) {
@@ -115,8 +118,34 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
 
   const handleUpdateItemPrice = (idx: number, newPrice: number) => {
     setItems((prev) =>
-      prev.map((item, i) => (i === idx ? { ...item, adjustedPrice: newPrice } : item))
+      prev.map((item, i) =>
+        i === idx
+          ? {
+              ...item,
+              adjustedPrice: newPrice,
+              ...(item.serviceId.startsWith('custom-') ? { originalPrice: newPrice } : {}),
+            }
+          : item
+      )
     );
+  };
+
+  const handleAddCustomItem = () => {
+    const clean = customItemName.trim();
+    if (clean.length < 2 || customItemPrice <= 0) return;
+    setItems((prev) => [
+      ...prev,
+      {
+        serviceId: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        serviceName: clean,
+        customName: clean,
+        quantity: 1,
+        originalPrice: customItemPrice,
+        adjustedPrice: customItemPrice,
+      },
+    ]);
+    setCustomItemName('');
+    setCustomItemPrice(0);
   };
 
   const handleUpdateItemQty = (idx: number, newQty: number) => {
@@ -161,6 +190,7 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
           notes: notes?.trim() || null,
           items: items.map((item) => ({
             serviceId: item.serviceId,
+            ...(item.customName ? { customName: item.customName } : {}),
             quantity: Number(item.quantity) || 1,
             originalPrice: Number(item.originalPrice) || 0,
             adjustedPrice: Number(item.adjustedPrice) || 0,
@@ -260,6 +290,36 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Adicionar Serviço Personalizado Fora do Catálogo */}
+              <div className="grid grid-cols-12 gap-2 items-center bg-surface-container p-2 rounded-lg border border-main-gold/30">
+                <div className="col-span-12 sm:col-span-6">
+                  <input
+                    type="text"
+                    value={customItemName}
+                    onChange={(e) => setCustomItemName(e.target.value)}
+                    placeholder="Serviço fora do catálogo (ex: Lavagem banco traseiro...)"
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-xs text-brand-white focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div className="col-span-7 sm:col-span-4">
+                  <CurrencyInput
+                    value={customItemPrice}
+                    onChange={setCustomItemPrice}
+                    prefix="R$"
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2 py-1.5 text-xs font-mono font-bold text-main-gold focus:border-main-gold outline-none"
+                  />
+                </div>
+                <div className="col-span-5 sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={handleAddCustomItem}
+                    className="w-full py-1.5 px-2 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase"
+                  >
+                    + Somar
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">

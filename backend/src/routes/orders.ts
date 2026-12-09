@@ -9,13 +9,95 @@ import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
 const router = Router();
 
 const orderItemSchema = z.object({
-  serviceId: z.string().min(1),
+  serviceId: z.string().optional(),
+  customName: z.string().trim().min(2, 'Informe o nome do serviço personalizado').max(160).optional(),
+  saveToCatalog: z.boolean().optional().default(false),
   quantity: z.number().int().min(1).default(1),
   originalPrice: z.number().nonnegative(),
   adjustedPrice: z.number().nonnegative(),
   discount: z.number().nonnegative().default(0),
   employeeId: z.string().optional(),
 });
+
+async function resolveOrderItemsWithCustomServices(
+  items: z.infer<typeof orderItemSchema>[]
+) {
+  let customCategoryId: string | null = null;
+
+  const getCustomCategoryId = async () => {
+    if (customCategoryId) return customCategoryId;
+    const catName = 'Serviços Personalizados & Adicionais';
+    let cat = await prisma.serviceCategory.findFirst({
+      where: { name: { equals: catName, mode: 'insensitive' } },
+    });
+    if (!cat) {
+      cat = await prisma.serviceCategory.create({
+        data: {
+          name: catName,
+          description: 'Serviços específicos, parciais e produtos adicionais lançados sob demanda',
+          order: 99,
+        },
+      });
+    }
+    customCategoryId = cat.id;
+    return cat.id;
+  };
+
+  const resolved = [];
+  for (const item of items) {
+    const isCustom = !item.serviceId || item.serviceId.startsWith('custom-');
+    if (isCustom) {
+      const name = (item.customName || '').trim();
+      if (!name) {
+        throw new Error('Informe a descrição do serviço personalizado.');
+      }
+      const catId = await getCustomCategoryId();
+
+      let srv = await prisma.service.findFirst({
+        where: {
+          name: { equals: name, mode: 'insensitive' },
+          active: item.saveToCatalog ? true : false,
+        },
+      });
+
+      if (!srv) {
+        srv = await prisma.service.create({
+          data: {
+            name,
+            description: 'Serviço personalizado / adicional',
+            categoryId: catId,
+            defaultPrice: item.adjustedPrice > 0 ? item.adjustedPrice : 1,
+            estimatedDurationMinutes: 30,
+            loyaltyEligible: true,
+            canBeReward: false,
+            maxDiscountPercent: 100,
+            active: Boolean(item.saveToCatalog),
+          },
+        });
+      }
+
+      resolved.push({
+        serviceId: srv.id,
+        quantity: item.quantity,
+        // Preço original igual ao ajustado para não exigir justificativa de desconto/alteração
+        originalPrice: item.adjustedPrice,
+        adjustedPrice: item.adjustedPrice,
+        discount: item.discount || 0,
+        employeeId: item.employeeId,
+      });
+    } else {
+      resolved.push({
+        serviceId: item.serviceId!,
+        quantity: item.quantity,
+        originalPrice: item.originalPrice,
+        adjustedPrice: item.adjustedPrice,
+        discount: item.discount || 0,
+        employeeId: item.employeeId,
+      });
+    }
+  }
+  return resolved;
+}
 
 const createOrderSchema = z.object({
   customerId: z.string().min(1, 'Cliente é obrigatório'),
@@ -144,12 +226,13 @@ router.get('/:id', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (r
 router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     const data = createOrderSchema.parse(req.body);
+    const resolvedItems = await resolveOrderItemsWithCustomServices(data.items);
 
-    const originalPrice = data.items.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
-    const adjustedSubtotal = data.items.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
+    const originalPrice = resolvedItems.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
+    const adjustedSubtotal = resolvedItems.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
     const finalTotal = Math.max(0, adjustedSubtotal - data.discountAmount);
 
-    const hasPriceOverride = data.items.some((i) => i.adjustedPrice !== i.originalPrice) || data.discountAmount > 0;
+    const hasPriceOverride = resolvedItems.some((i) => i.adjustedPrice !== i.originalPrice) || data.discountAmount > 0;
     if (hasPriceOverride) {
       if (!['ADMIN', 'GERENTE'].includes(req.user?.role || '')) {
         res.status(403).json({
@@ -187,7 +270,7 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
         notes: data.notes || null,
         photos: data.photos || null,
         items: {
-          create: data.items.map((item) => ({
+          create: resolvedItems.map((item) => ({
             serviceId: item.serviceId,
             originalPrice: item.originalPrice,
             adjustedPrice: item.adjustedPrice,
@@ -453,19 +536,23 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
     }
 
     const previousStatus = existingOrder.status;
+    const resolvedUpdateItems =
+      data.items && data.items.length > 0
+        ? await resolveOrderItemsWithCustomServices(data.items)
+        : null;
 
     const updated = await prisma.$transaction(async (tx) => {
       let originalPrice = existingOrder.originalPrice;
       let adjustedPrice = existingOrder.adjustedPrice;
       const discountAmount = data.discountAmount !== undefined ? data.discountAmount : existingOrder.discountAmount;
 
-      if (data.items && data.items.length > 0) {
-        originalPrice = data.items.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
-        adjustedPrice = data.items.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
+      if (resolvedUpdateItems && resolvedUpdateItems.length > 0) {
+        originalPrice = resolvedUpdateItems.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
+        adjustedPrice = resolvedUpdateItems.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
 
         await tx.serviceOrderItem.deleteMany({ where: { serviceOrderId: id } });
         await tx.serviceOrderItem.createMany({
-          data: data.items.map((item) => ({
+          data: resolvedUpdateItems.map((item) => ({
             serviceOrderId: id,
             serviceId: item.serviceId,
             originalPrice: item.originalPrice,

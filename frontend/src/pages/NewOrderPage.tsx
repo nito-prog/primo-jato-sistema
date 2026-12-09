@@ -9,6 +9,8 @@ import { VEHICLE_TYPE_OPTIONS, getVehicleTypeShort } from '../utils/vehicleTypes
 
 type SelectedServiceItem = {
   serviceId: string;
+  customName?: string;
+  saveToCatalog?: boolean;
   quantity: number;
   originalPrice: number;
   adjustedPrice: number;
@@ -76,6 +78,11 @@ export const NewOrderPage: React.FC = () => {
   const [extraVehModel, setExtraVehModel] = useState('');
   const [extraVehColor, setExtraVehColor] = useState('');
   const [savingExtraVehicle, setSavingExtraVehicle] = useState(false);
+
+  // Custom / Ad-hoc Service outside catalog
+  const [customServiceName, setCustomServiceName] = useState('');
+  const [customServicePrice, setCustomServicePrice] = useState<number>(0);
+  const [saveCustomToCatalog, setSaveCustomToCatalog] = useState(false);
 
   // Success receipts queue (supports 1 or multiple created orders)
   const [createdOrderIds, setCreatedOrderIds] = useState<string[]>([]);
@@ -334,8 +341,59 @@ export const NewOrderPage: React.FC = () => {
     updateDraft(vehicleId, (draft) => ({
       ...draft,
       services: draft.services.map((s) =>
-        s.serviceId === serviceId ? { ...s, adjustedPrice: newPrice } : s
+        s.serviceId === serviceId
+          ? {
+              ...s,
+              adjustedPrice: newPrice,
+              ...(s.serviceId.startsWith('custom-') ? { originalPrice: newPrice } : {}),
+            }
+          : s
       ),
+    }));
+  };
+
+  const handleAddCustomService = () => {
+    if (!activeDraft) {
+      setErrorMsg('Selecione primeiro o cliente e ao menos um veículo.');
+      return;
+    }
+    const cleanName = customServiceName.trim();
+    if (cleanName.length < 2) {
+      setErrorMsg('Informe a descrição do serviço adicional / personalizado.');
+      return;
+    }
+    if (customServicePrice <= 0) {
+      setErrorMsg('Informe um valor maior que R$ 0,00 para somar na O.S.');
+      return;
+    }
+
+    setErrorMsg(null);
+    const customId = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    updateDraft(activeDraft.vehicleId, (draft) => ({
+      ...draft,
+      services: [
+        ...draft.services,
+        {
+          serviceId: customId,
+          customName: cleanName,
+          saveToCatalog: saveCustomToCatalog,
+          quantity: 1,
+          originalPrice: customServicePrice,
+          adjustedPrice: customServicePrice,
+          discount: 0,
+        },
+      ],
+    }));
+
+    setCustomServiceName('');
+    setCustomServicePrice(0);
+    setSaveCustomToCatalog(false);
+  };
+
+  const handleRemoveServiceItem = (vehicleId: string, serviceId: string) => {
+    updateDraft(vehicleId, (draft) => ({
+      ...draft,
+      services: draft.services.filter((s) => s.serviceId !== serviceId),
     }));
   };
 
@@ -1083,6 +1141,139 @@ export const NewOrderPage: React.FC = () => {
               </div>
             )}
 
+            {/* Bloco para Acrescentar Serviço / Adicional Fora do Catálogo */}
+            <div className="p-3.5 rounded-xl bg-surface-container border border-main-gold/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-main-gold text-base">add_task</span>
+                  <span className="text-xs font-bold uppercase tracking-wider text-main-gold">
+                    Acrescentar Serviço ou Adicional Fora do Catálogo
+                  </span>
+                </div>
+                <span className="text-[10px] text-brand-gray">
+                  Soma automaticamente no Total Final da O.S.
+                </span>
+              </div>
+
+              {/* Sugestões rápidas clicáveis */}
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Lavagem só do Banco Traseiro',
+                  'Lavagem só do Carpete do Teto',
+                  'Polimento só no Teto do Carro',
+                  'Uso de Produto p/ Remoção de Resíduos/Odor',
+                ].map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => setCustomServiceName(sug)}
+                    className="px-2 py-0.5 rounded bg-surface-container-lowest hover:bg-surface-container-high border border-surface-container-highest hover:border-main-gold/50 text-[10px] text-brand-gray hover:text-brand-white transition"
+                  >
+                    + {sug}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-6">
+                  <label className="text-[10px] font-semibold uppercase text-outline block mb-1">
+                    Descrição do Serviço / Produto Adicional
+                  </label>
+                  <input
+                    type="text"
+                    value={customServiceName}
+                    onChange={(e) => setCustomServiceName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomService();
+                      }
+                    }}
+                    placeholder="Ex: Lavagem só do banco traseiro, remoção de odor..."
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-xs text-brand-white focus:outline-none focus:border-main-gold"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="text-[10px] font-semibold uppercase text-outline block mb-1">
+                    Valor (R$)
+                  </label>
+                  <CurrencyInput
+                    value={customServicePrice}
+                    onChange={setCustomServicePrice}
+                    prefix="R$"
+                    className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-2.5 py-2 text-xs font-mono font-bold text-main-gold focus:outline-none focus:border-main-gold"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <button
+                    type="button"
+                    onClick={handleAddCustomService}
+                    className="w-full py-2 px-3 rounded-lg bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-xs uppercase flex items-center justify-center gap-1 shadow"
+                  >
+                    <span className="material-symbols-outlined text-sm">add_circle</span>
+                    Adicionar
+                  </button>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-[11px] text-brand-gray cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={saveCustomToCatalog}
+                  onChange={(e) => setSaveCustomToCatalog(e.target.checked)}
+                  className="rounded text-main-gold"
+                />
+                <span>Salvar este serviço permanentemente no Catálogo de Serviços</span>
+              </label>
+
+              {/* Lista dos personalizados adicionados neste veículo */}
+              {activeServices.some((s) => s.serviceId.startsWith('custom-')) && (
+                <div className="pt-2 border-t border-surface-container-highest space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase text-color-success block">
+                    Serviços Personalizados Incluídos neste Veículo:
+                  </span>
+                  {activeServices
+                    .filter((s) => s.serviceId.startsWith('custom-'))
+                    .map((item) => (
+                      <div
+                        key={item.serviceId}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-color-success/10 border border-color-success/30 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="material-symbols-outlined text-color-success text-sm">
+                            check_circle
+                          </span>
+                          <span className="font-semibold text-brand-white truncate">
+                            {item.customName}
+                          </span>
+                          {item.saveToCatalog && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold">
+                              + Catálogo
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-color-success">
+                            {formatCurrency(item.adjustedPrice)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              activeDraft &&
+                              handleRemoveServiceItem(activeDraft.vehicleId, item.serviceId)
+                            }
+                            className="text-brand-gray hover:text-color-error"
+                            title="Remover item"
+                          >
+                            <span className="material-symbols-outlined text-sm">close</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+
             {/* Category Groups */}
             <div className="space-y-4">
               {categories.map((cat) => {
@@ -1333,23 +1524,39 @@ export const NewOrderPage: React.FC = () => {
                       ) : (
                         draft.services.map((item) => {
                           const s = services.find((srv) => srv.id === item.serviceId);
+                          const displayName = item.customName || s?.name || 'Serviço';
                           return (
                             <div
                               key={item.serviceId}
-                              className="flex justify-between items-center text-xs gap-2"
+                              className="flex justify-between items-center text-xs gap-1.5"
                             >
-                              <span className="truncate max-w-[130px] text-brand-white">
-                                {s?.name}
+                              <span
+                                className="truncate max-w-[130px] text-brand-white"
+                                title={displayName}
+                              >
+                                {displayName}
                               </span>
-                              <div className="w-24">
-                                <CurrencyInput
-                                  value={item.adjustedPrice}
-                                  onChange={(val) =>
-                                    handlePriceChange(draft.vehicleId, item.serviceId, val)
+                              <div className="flex items-center gap-1">
+                                <div className="w-24">
+                                  <CurrencyInput
+                                    value={item.adjustedPrice}
+                                    onChange={(val) =>
+                                      handlePriceChange(draft.vehicleId, item.serviceId, val)
+                                    }
+                                    prefix="R$"
+                                    className="w-full bg-surface-container border border-surface-container-highest rounded px-1.5 py-0.5 text-right font-mono font-bold text-main-gold text-xs focus:outline-none focus:border-main-gold"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemoveServiceItem(draft.vehicleId, item.serviceId)
                                   }
-                                  prefix="R$"
-                                  className="w-full bg-surface-container border border-surface-container-highest rounded px-1.5 py-0.5 text-right font-mono font-bold text-main-gold text-xs focus:outline-none focus:border-main-gold"
-                                />
+                                  className="text-outline hover:text-color-error"
+                                  title="Remover serviço"
+                                >
+                                  <span className="material-symbols-outlined text-sm">close</span>
+                                </button>
                               </div>
                             </div>
                           );
