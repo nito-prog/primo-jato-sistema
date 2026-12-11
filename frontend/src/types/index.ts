@@ -96,7 +96,7 @@ export interface ServiceOrder {
   discountAmount: number;
   discountJustification?: string;
   finalTotal: number;
-  paymentMethod?: 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'FATURADO';
+  paymentMethod?: 'PIX' | 'CARTAO_CREDITO' | 'CARTAO_DEBITO' | 'DINHEIRO' | 'FATURADO' | 'CREDIARIO';
   paymentStatus: 'PENDENTE' | 'PAGO' | 'PARCIAL' | 'CANCELADO';
   employeeId?: string;
   boxNumber?: number;
@@ -490,6 +490,28 @@ export interface Quote {
   status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'CONVERTIDO';
   createdAt: string;
   updatedAt: string;
+}
+
+export interface HouseCreditInstallment {
+  id: string;
+  planGroupId: string;
+  sourceType: 'SERVICE_ORDER' | 'EXTRA_SERVICE';
+  orderId?: string | null;
+  extraServiceId?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  vehiclePlate?: string | null;
+  vehicleModel?: string | null;
+  description: string;
+  installmentNumber: number;
+  totalInstallments: number;
+  amount: number;
+  dueDate: string;
+  status: 'PAGO' | 'PENDENTE';
+  paidAt?: string | null;
+  paidMethod?: string | null;
+  isOverdue?: boolean;
+  notes?: string | null;
 }
 
 export interface BreakEvenFixedCost {

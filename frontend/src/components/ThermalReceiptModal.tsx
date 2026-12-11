@@ -171,9 +171,39 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 </div>
                 <div className="flex justify-between text-[10px] text-neutral-600 pt-0.5">
                   <span>Forma de Pagto:</span>
-                  <span className="font-semibold uppercase">{receiptData.financial.paymentMethod}</span>
+                  <span className="font-semibold uppercase">
+                    {receiptData.financial.paymentMethod === 'CREDIARIO'
+                      ? 'CREDIÁRIO DA CASA'
+                      : receiptData.financial.paymentMethod}
+                  </span>
                 </div>
               </div>
+
+              {/* Crediário da Casa Installments Block */}
+              {Array.isArray(receiptData.financial.installments) &&
+                receiptData.financial.installments.length > 0 && (
+                  <div className="border-b border-dashed border-black pb-2 mb-2 text-[10px] space-y-1">
+                    <p className="font-bold uppercase text-center bg-neutral-200 py-0.5">
+                      CREDIÁRIO DA CASA ({receiptData.financial.installments.length}x)
+                    </p>
+                    {receiptData.financial.installments.map((inst: any) => (
+                      <div key={inst.id} className="flex justify-between font-mono">
+                        <span>
+                          {inst.installmentNumber}/{inst.totalInstallments} •{' '}
+                          {new Date(inst.dueDate).toLocaleDateString('pt-BR')}
+                        </span>
+                        <span className="font-bold">
+                          {formatCurrency(Number(inst.amount || 0))}{' '}
+                          {inst.status === 'PAGO' ? '[PAGO]' : '[A VENCER]'}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="pt-4 mt-2 border-t border-dotted border-black text-center text-[9px]">
+                      ________________________________________
+                      <p className="mt-0.5 font-semibold">Assinatura: {receiptData.customer.name}</p>
+                    </div>
+                  </div>
+                )}
 
               {/* Loyalty Block */}
               <div className="border border-black p-2 mb-3 bg-neutral-50 text-center">

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+import { createOrReplaceInstallmentPlan, ensureInstallmentsTable } from './installments';
 
 const router = Router();
 
@@ -218,6 +219,15 @@ const extraServiceSchema = z.object({
   notes: z.string().trim().nullable().optional(),
   linkedOrderId: z.string().trim().nullable().optional(),
   linkedOrderNumber: z.string().trim().nullable().optional(),
+  installmentPlan: z
+    .object({
+      installmentsCount: z.number().int().min(1).max(24).default(1),
+      intervalDays: z.number().int().min(1).max(90).optional().default(30),
+      firstDueDate: z.string().optional(),
+      firstPaidNow: z.boolean().optional().default(false),
+      firstPaidMethod: z.string().optional().default('PIX'),
+    })
+    .optional(),
 });
 
 // GET /api/extra-services/categories
@@ -483,6 +493,24 @@ router.post('/', authMiddleware, async (req: AuthenticatedRequest, res: Response
       parsed.linkedOrderNumber || null
     );
 
+    if (parsed.paymentMethod === 'CREDIARIO' && parsed.installmentPlan) {
+      await createOrReplaceInstallmentPlan({
+        sourceType: 'EXTRA_SERVICE',
+        extraServiceId: id,
+        customerName: parsed.customerName || 'Cliente Avulso',
+        vehiclePlate: parsed.vehiclePlate ? parsed.vehiclePlate.toUpperCase() : null,
+        vehicleModel: parsed.vehicleModel || null,
+        description: `Outros Serviços — ${data.description}`,
+        totalAmount: data.totalCharged,
+        installmentsCount: parsed.installmentPlan.installmentsCount,
+        intervalDays: parsed.installmentPlan.intervalDays,
+        firstDueDate: parsed.installmentPlan.firstDueDate || String(parsed.serviceDate),
+        firstPaidNow: parsed.installmentPlan.firstPaidNow,
+        firstPaidMethod: parsed.installmentPlan.firstPaidMethod,
+        notes: parsed.notes,
+      });
+    }
+
     const [created] = await prisma.$queryRawUnsafe<any[]>(
       `SELECT * FROM "ExtraServiceOrder" WHERE "id" = $1`,
       id
@@ -588,6 +616,11 @@ router.delete('/:id', authMiddleware, async (req: AuthenticatedRequest, res: Res
   try {
     await ensureExtraServicesTable();
     const { id } = req.params;
+    await ensureInstallmentsTable();
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM "HouseCreditInstallment" WHERE "extraServiceId" = $1`,
+      id
+    );
     await prisma.$executeRawUnsafe(`DELETE FROM "ExtraServiceOrder" WHERE "id" = $1`, id);
     res.json({ success: true });
   } catch (err) {

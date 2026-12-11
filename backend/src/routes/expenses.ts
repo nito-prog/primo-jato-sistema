@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { ensureExtraServicesTable } from './extraServices';
+import { computeOrdersPaidAndPending } from './installments';
 
 const router = Router();
 
@@ -159,14 +160,9 @@ router.get('/summary', authMiddleware, async (req: AuthenticatedRequest, res: Re
       orderBy: { entryDate: 'desc' },
     });
 
-    // Cálculos de Receita das OS do Lava Jato
-    const osRevenuePaid = serviceOrders
-      .filter((o) => o.paymentStatus === 'PAGO' && o.status !== 'CANCELADO')
-      .reduce((acc, o) => acc + o.finalTotal, 0);
-
-    const osRevenuePending = serviceOrders
-      .filter((o) => o.paymentStatus === 'PENDENTE' && o.status !== 'CANCELADO')
-      .reduce((acc, o) => acc + o.finalTotal, 0);
+    // Cálculos de Receita das OS do Lava Jato (incluindo pagamentos parciais de Crediário)
+    const { paid: osRevenuePaid, pending: osRevenuePending } =
+      await computeOrdersPaidAndPending(serviceOrders);
 
     const totalOsRevenue = osRevenuePaid + osRevenuePending;
 

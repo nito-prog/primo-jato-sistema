@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { ensureExtraServicesTable } from './extraServices';
+import { computeOrdersPaidAndPending } from './installments';
 
 const router = Router();
 
@@ -165,6 +166,7 @@ async function computeRevenueForRange(
         entryDate: { gte: startDate, lte: endDate },
       },
       select: {
+        id: true,
         finalTotal: true,
         paymentStatus: true,
       },
@@ -207,12 +209,7 @@ async function computeRevenueForRange(
         ),
   ]);
 
-  const osPaid = orders
-    .filter((o) => o.paymentStatus === 'PAGO')
-    .reduce((acc, o) => acc + Number(o.finalTotal || 0), 0);
-  const osPending = orders
-    .filter((o) => o.paymentStatus !== 'PAGO')
-    .reduce((acc, o) => acc + Number(o.finalTotal || 0), 0);
+  const { paid: osPaid, pending: osPending } = await computeOrdersPaidAndPending(orders);
 
   const extraPaid = extraRows
     .filter((e) => e.paymentStatus === 'PAGO')

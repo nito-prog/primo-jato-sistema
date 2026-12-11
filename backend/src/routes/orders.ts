@@ -5,6 +5,11 @@ import { authMiddleware, requirePermission, AuthenticatedRequest } from '../midd
 import { recordLoyaltyPoint } from './loyalty';
 import { generateUniqueOrderNumber } from '../utils/codeGenerator';
 import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
+import {
+  createOrReplaceInstallmentPlan,
+  ensureInstallmentsTable,
+  getInstallmentsByOrderId,
+} from './installments';
 
 const router = Router();
 
@@ -99,6 +104,16 @@ async function resolveOrderItemsWithCustomServices(
   return resolved;
 }
 
+const installmentPlanInputSchema = z
+  .object({
+    installmentsCount: z.number().int().min(1).max(24).default(1),
+    intervalDays: z.number().int().min(1).max(90).optional().default(30),
+    firstDueDate: z.string().optional(),
+    firstPaidNow: z.boolean().optional().default(false),
+    firstPaidMethod: z.string().optional().default('PIX'),
+  })
+  .optional();
+
 const createOrderSchema = z.object({
   customerId: z.string().min(1, 'Cliente é obrigatório'),
   vehicleId: z.string().min(1, 'Veículo é obrigatório'),
@@ -107,8 +122,11 @@ const createOrderSchema = z.object({
   employeeId: z.string().optional(),
   discountAmount: z.number().nonnegative().default(0),
   discountJustification: z.string().optional(),
-  paymentMethod: z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO']).optional(),
+  paymentMethod: z
+    .enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO', 'CREDIARIO'])
+    .optional(),
   paymentStatus: z.enum(['PENDENTE', 'PAGO', 'PARCIAL', 'CANCELADO']).default('PENDENTE'),
+  installmentPlan: installmentPlanInputSchema,
   entryDate: z.string().optional(),
   notes: z.string().optional(),
   photos: z.string().optional(),
@@ -216,7 +234,8 @@ router.get('/:id', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (r
       return;
     }
 
-    res.json(await enrichWithVehicleTypes(order));
+    const installments = await getInstallmentsByOrderId(order.id);
+    res.json(await enrichWithVehicleTypes({ ...order, installments }));
   } catch (err) {
     next(err);
   }
@@ -295,6 +314,28 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
       },
     });
 
+    let installmentsCreated: any[] = [];
+    if (data.paymentMethod === 'CREDIARIO' && data.installmentPlan) {
+      installmentsCreated = await createOrReplaceInstallmentPlan({
+        sourceType: 'SERVICE_ORDER',
+        orderId: order.id,
+        customerName: order.customer.name,
+        customerPhone: order.customer.phone,
+        vehiclePlate: order.vehicle.plate,
+        vehicleModel: `${order.vehicle.brand} ${order.vehicle.model}`.trim(),
+        description: `O.S. #${order.orderNumber} — ${order.items
+          .map((i) => i.service.name)
+          .join(', ')}`,
+        totalAmount: order.finalTotal,
+        installmentsCount: data.installmentPlan.installmentsCount,
+        intervalDays: data.installmentPlan.intervalDays,
+        firstDueDate: data.installmentPlan.firstDueDate || data.entryDate,
+        firstPaidNow: data.installmentPlan.firstPaidNow,
+        firstPaidMethod: data.installmentPlan.firstPaidMethod,
+        notes: data.notes,
+      });
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: req.user?.id,
@@ -307,12 +348,27 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
           finalTotal,
           discountAmount: data.discountAmount,
           justification: data.discountJustification,
+          installmentsCount: installmentsCreated.length || undefined,
         }),
         ipAddress: req.ip || '127.0.0.1',
       },
     });
 
-    res.status(201).json(await enrichWithVehicleTypes(order));
+    const refreshed =
+      installmentsCreated.length > 0
+        ? await prisma.serviceOrder.findUnique({
+            where: { id: order.id },
+            include: {
+              customer: true,
+              vehicle: true,
+              items: { include: { service: true } },
+            },
+          })
+        : order;
+
+    res.status(201).json(
+      await enrichWithVehicleTypes({ ...(refreshed || order), installments: installmentsCreated })
+    );
   } catch (err) {
     next(err);
   }
@@ -416,7 +472,7 @@ router.post('/:id/payment', authMiddleware, requirePermission('ORDERS_CREATE'), 
     const id = req.params.id as string;
     const paymentData = z.object({
       amount: z.coerce.number().positive(),
-      paymentMethod: z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO']),
+      paymentMethod: z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO', 'CREDIARIO']),
       transactionReference: z.string().min(6).max(100).optional(),
     }).parse(req.body);
     const idempotencyKey = String(req.headers['idempotency-key'] || paymentData.transactionReference || '').trim();
@@ -475,6 +531,21 @@ router.patch('/:id/payment-status', authMiddleware, requirePermission('ORDERS_CR
       },
     });
 
+    // Se quitou a O.S. inteira, quita também eventuais parcelas abertas do crediário
+    if (paymentStatus === 'PAGO') {
+      await ensureInstallmentsTable();
+      await prisma.$executeRawUnsafe(
+        `UPDATE "HouseCreditInstallment"
+         SET "status" = 'PAGO',
+             "paidAt" = COALESCE("paidAt", NOW()),
+             "paidMethod" = COALESCE("paidMethod", $1),
+             "updatedAt" = NOW()
+         WHERE "orderId" = $2 AND "status" <> 'PAGO'`,
+        paymentMethod || 'PIX',
+        id
+      );
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: req.user?.id,
@@ -502,8 +573,9 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
       paymentStatus: z.enum(['PENDENTE', 'PAGO', 'PARCIAL', 'CANCELADO']).optional(),
       paymentMethod: z.preprocess(
         (val) => (!val || val === '' ? null : val),
-        z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO']).nullable().optional()
+        z.enum(['PIX', 'CARTAO_CREDITO', 'CARTAO_DEBITO', 'DINHEIRO', 'FATURADO', 'CREDIARIO']).nullable().optional()
       ),
+      installmentPlan: installmentPlanInputSchema,
       boxNumber: z.coerce.number().int().min(1).max(12).optional(),
       discountAmount: z.coerce.number().nonnegative().optional(),
       discountJustification: z.preprocess(
@@ -663,6 +735,27 @@ router.put('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async (re
       },
     });
 
+    if (data.paymentMethod === 'CREDIARIO' && data.installmentPlan) {
+      await createOrReplaceInstallmentPlan({
+        sourceType: 'SERVICE_ORDER',
+        orderId: updated.id,
+        customerName: updated.customer.name,
+        customerPhone: updated.customer.phone,
+        vehiclePlate: updated.vehicle.plate,
+        vehicleModel: `${updated.vehicle.brand} ${updated.vehicle.model}`.trim(),
+        description: `O.S. #${updated.orderNumber} — ${updated.items
+          .map((i) => i.service.name)
+          .join(', ')}`,
+        totalAmount: updated.finalTotal,
+        installmentsCount: data.installmentPlan.installmentsCount,
+        intervalDays: data.installmentPlan.intervalDays,
+        firstDueDate: data.installmentPlan.firstDueDate || data.entryDate,
+        firstPaidNow: data.installmentPlan.firstPaidNow,
+        firstPaidMethod: data.installmentPlan.firstPaidMethod,
+        notes: updated.notes || undefined,
+      });
+    }
+
     res.json(updated);
   } catch (err) {
     next(err);
@@ -754,7 +847,12 @@ router.delete('/:id', authMiddleware, requirePermission('ORDERS_CREATE'), async 
         where: { serviceOrderId: id },
       });
 
-      // 11. Excluir a ordem de serviço definitivamente do banco de dados
+      // 11. Excluir parcelas de crediário vinculadas e a ordem de serviço
+      await ensureInstallmentsTable();
+      await tx.$executeRawUnsafe(
+        `DELETE FROM "HouseCreditInstallment" WHERE "orderId" = $1`,
+        id
+      );
       await tx.serviceOrder.delete({
         where: { id },
       });

@@ -84,6 +84,17 @@ export const NewOrderPage: React.FC = () => {
   const [customServicePrice, setCustomServicePrice] = useState<number>(0);
   const [saveCustomToCatalog, setSaveCustomToCatalog] = useState(false);
 
+  // Crediário da Casa (Parcelamento Interno: À Vista, 2x, 3x, 4x...)
+  const [installmentsCount, setInstallmentsCount] = useState<number>(2);
+  const [installmentIntervalDays, setInstallmentIntervalDays] = useState<number>(30);
+  const [firstDueDate, setFirstDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [firstPaidNow, setFirstPaidNow] = useState<boolean>(false);
+  const [firstPaidMethod, setFirstPaidMethod] = useState<string>('PIX');
+
   // Success receipts queue (supports 1 or multiple created orders)
   const [createdOrderIds, setCreatedOrderIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -536,7 +547,25 @@ export const NewOrderPage: React.FC = () => {
             discountAmount: draft.discountAmount,
             discountJustification: draftOverride ? discountJustification : undefined,
             paymentMethod,
-            paymentStatus,
+            paymentStatus:
+              paymentMethod === 'CREDIARIO'
+                ? firstPaidNow && installmentsCount === 1
+                  ? 'PAGO'
+                  : firstPaidNow
+                    ? 'PARCIAL'
+                    : 'PENDENTE'
+                : paymentStatus,
+            ...(paymentMethod === 'CREDIARIO'
+              ? {
+                  installmentPlan: {
+                    installmentsCount,
+                    intervalDays: installmentIntervalDays,
+                    firstDueDate,
+                    firstPaidNow,
+                    firstPaidMethod,
+                  },
+                }
+              : {}),
             entryDate,
             notes,
           }),
@@ -1446,7 +1475,7 @@ export const NewOrderPage: React.FC = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setPaymentMethod(val);
-                      if (val === 'FATURADO') {
+                      if (val === 'FATURADO' || val === 'CREDIARIO') {
                         setPaymentStatus('PENDENTE');
                       }
                     }}
@@ -1456,6 +1485,7 @@ export const NewOrderPage: React.FC = () => {
                     <option value="CARTAO_CREDITO">Cartão de Crédito</option>
                     <option value="CARTAO_DEBITO">Cartão de Débito</option>
                     <option value="DINHEIRO">Dinheiro Espécie</option>
+                    <option value="CREDIARIO">Crediário da Casa (Parcelado)</option>
                     <option value="FATURADO">Faturado Corporativo</option>
                   </select>
                 </div>
@@ -1474,6 +1504,119 @@ export const NewOrderPage: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              {paymentMethod === 'CREDIARIO' && (
+                <div className="p-3.5 rounded-xl bg-surface-container border border-main-gold/50 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-main-gold flex items-center gap-1">
+                      <span className="material-symbols-outlined text-sm">calendar_month</span>
+                      Crediário da Casa — Divisão de Parcelas
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-semibold text-outline block mb-1">
+                        Dividir em
+                      </label>
+                      <select
+                        value={installmentsCount}
+                        onChange={(e) => setInstallmentsCount(Number(e.target.value))}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-xs text-main-gold font-bold"
+                      >
+                        <option value={1}>À Vista (1x p/ data)</option>
+                        {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                          <option key={n} value={n}>
+                            {n}x {grandFinalTotal > 0 ? `de ${formatCurrency(grandFinalTotal / n)}` : 'parcelas'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-semibold text-outline block mb-1">
+                        Intervalo
+                      </label>
+                      <select
+                        value={installmentIntervalDays}
+                        onChange={(e) => setInstallmentIntervalDays(Number(e.target.value))}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-xs text-brand-white"
+                      >
+                        <option value={30}>Mensal (30 dias)</option>
+                        <option value={15}>Quinzenal (15 dias)</option>
+                        <option value={7}>Semanal (7 dias)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-semibold text-outline block mb-1">
+                      Data do 1º Vencimento
+                    </label>
+                    <input
+                      type="date"
+                      value={firstDueDate}
+                      onChange={(e) => setFirstDueDate(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-xs text-brand-white"
+                    />
+                  </div>
+
+                  <div className="space-y-2 pt-1 border-t border-surface-container-highest">
+                    <label className="flex items-center gap-2 text-[11px] text-brand-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={firstPaidNow}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFirstPaidNow(checked);
+                          if (checked) {
+                            setFirstDueDate(entryDate);
+                          }
+                        }}
+                        className="rounded text-main-gold"
+                      />
+                      <span>1ª parcela paga agora no ato (Entrada)</span>
+                    </label>
+
+                    {firstPaidNow && (
+                      <select
+                        value={firstPaidMethod}
+                        onChange={(e) => setFirstPaidMethod(e.target.value)}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-xs text-brand-white"
+                      >
+                        <option value="PIX">Entrada via PIX</option>
+                        <option value="DINHEIRO">Entrada em Dinheiro</option>
+                        <option value="CARTAO_DEBITO">Entrada no Débito</option>
+                        <option value="CARTAO_CREDITO">Entrada no Crédito</option>
+                      </select>
+                    )}
+                  </div>
+
+                  {grandFinalTotal > 0 && (
+                    <div className="p-2 rounded bg-surface-container-lowest border border-surface-container-highest space-y-1 max-h-32 overflow-y-auto">
+                      {Array.from({ length: installmentsCount }).map((_, idx) => {
+                        const [y, m, d] = (firstDueDate || entryDate).split('-').map(Number);
+                        const dt = new Date(y, m - 1, d + idx * installmentIntervalDays, 12, 0, 0);
+                        const val = grandFinalTotal / installmentsCount;
+                        const paidNow = idx === 0 && firstPaidNow;
+                        return (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between text-[10px] font-mono"
+                          >
+                            <span className="text-brand-gray">
+                              {idx + 1}/{installmentsCount} • {dt.toLocaleDateString('pt-BR')}
+                            </span>
+                            <span className={paidNow ? 'text-color-success font-bold' : 'text-main-gold font-bold'}>
+                              {formatCurrency(val)} {paidNow ? '(PAGA)' : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="text-[11px] font-semibold text-outline block mb-1">

@@ -135,6 +135,16 @@ export const ExtraServicesPage: React.FC = () => {
   const [washEmployeeId, setWashEmployeeId] = useState<string>('');
   const [lastCreatedKanbanOrder, setLastCreatedKanbanOrder] = useState<string | null>(null);
 
+  // Crediário da Casa em Outros Serviços
+  const [esInstallmentsCount, setEsInstallmentsCount] = useState<number>(2);
+  const [esIntervalDays, setEsIntervalDays] = useState<number>(30);
+  const [esFirstDueDate, setEsFirstDueDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [esFirstPaidNow, setEsFirstPaidNow] = useState<boolean>(false);
+
   const [deletingItem, setDeletingItem] = useState<ExtraServiceOrder | null>(null);
 
   const showToast = (type: 'success' | 'error', text: string) => {
@@ -562,8 +572,19 @@ export const ExtraServicesPage: React.FC = () => {
             discountAmount: 0,
             boxNumber: washBoxNumber,
             employeeId: washEmployeeId || undefined,
-            paymentMethod: formPaymentMethod,
-            paymentStatus: formStatus,
+            paymentMethod: formPaymentMethod === 'TRANSFERENCIA' ? 'PIX' : formPaymentMethod,
+            paymentStatus: formPaymentMethod === 'CREDIARIO' ? 'PENDENTE' : formStatus,
+            ...(formPaymentMethod === 'CREDIARIO'
+              ? {
+                  installmentPlan: {
+                    installmentsCount: esInstallmentsCount,
+                    intervalDays: esIntervalDays,
+                    firstDueDate: esFirstDueDate,
+                    firstPaidNow: esFirstPaidNow,
+                    firstPaidMethod: 'PIX',
+                  },
+                }
+              : {}),
             entryDate: formDate,
             notes: formNotes.trim() || undefined,
           }),
@@ -587,11 +608,22 @@ export const ExtraServicesPage: React.FC = () => {
           vehiclePlate: formVehiclePlate.trim().toUpperCase() || null,
           vehicleModel: formVehicleModel.trim() || null,
           items: itemsToSend,
-          paymentStatus: formStatus,
+          paymentStatus: formPaymentMethod === 'CREDIARIO' ? 'PENDENTE' : formStatus,
           paymentMethod: formPaymentMethod,
           notes: formNotes.trim() || null,
           linkedOrderId: createdKanbanId || undefined,
           linkedOrderNumber: createdKanbanNumber || undefined,
+          ...(formPaymentMethod === 'CREDIARIO'
+            ? {
+                installmentPlan: {
+                  installmentsCount: esInstallmentsCount,
+                  intervalDays: esIntervalDays,
+                  firstDueDate: esFirstDueDate,
+                  firstPaidNow: esFirstPaidNow,
+                  firstPaidMethod: 'PIX',
+                },
+              }
+            : {}),
         };
 
         if (editingId) {
@@ -1675,17 +1707,80 @@ export const ExtraServicesPage: React.FC = () => {
                   <label className="text-outline font-semibold block mb-1">Forma de Pagamento</label>
                   <select
                     value={formPaymentMethod}
-                    onChange={(e) => setFormPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormPaymentMethod(val);
+                      if (val === 'CREDIARIO') setFormStatus('PENDENTE');
+                    }}
                     className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
                   >
                     <option value="PIX">PIX</option>
                     <option value="DINHEIRO">Dinheiro</option>
                     <option value="CARTAO_CREDITO">Cartão de Crédito</option>
                     <option value="CARTAO_DEBITO">Cartão de Débito</option>
+                    <option value="CREDIARIO">Crediário da Casa (Parcelado)</option>
                     <option value="TRANSFERENCIA">Transferência</option>
                   </select>
                 </div>
               </div>
+
+              {formPaymentMethod === 'CREDIARIO' && (
+                <div className="p-3.5 rounded-xl bg-surface-container border border-main-gold/50 space-y-2.5">
+                  <span className="text-[11px] font-bold uppercase text-main-gold block">
+                    Crediário da Casa — Divisão em Parcelas
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[10px] text-outline block mb-1">Dividir em</label>
+                      <select
+                        value={esInstallmentsCount}
+                        onChange={(e) => setEsInstallmentsCount(Number(e.target.value))}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-main-gold font-bold"
+                      >
+                        <option value={1}>À Vista (1x)</option>
+                        {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                          <option key={n} value={n}>
+                            {n}x{' '}
+                            {previewTotals.totalCharged + washesTotal > 0
+                              ? `de ${formatCurrency((previewTotals.totalCharged + washesTotal) / n)}`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-outline block mb-1">Intervalo</label>
+                      <select
+                        value={esIntervalDays}
+                        onChange={(e) => setEsIntervalDays(Number(e.target.value))}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white"
+                      >
+                        <option value={30}>Mensal (30 dias)</option>
+                        <option value={15}>Quinzenal (15 dias)</option>
+                        <option value={7}>Semanal (7 dias)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-outline block mb-1">1º Vencimento</label>
+                      <input
+                        type="date"
+                        value={esFirstDueDate}
+                        onChange={(e) => setEsFirstDueDate(e.target.value)}
+                        className="w-full bg-surface-container-lowest border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white"
+                      />
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[11px] text-brand-gray cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={esFirstPaidNow}
+                      onChange={(e) => setEsFirstPaidNow(e.target.checked)}
+                      className="rounded text-main-gold"
+                    />
+                    <span>1ª parcela já paga agora no ato</span>
+                  </label>
+                </div>
+              )}
 
               <div>
                 <label className="text-outline font-semibold block mb-1">Observações</label>

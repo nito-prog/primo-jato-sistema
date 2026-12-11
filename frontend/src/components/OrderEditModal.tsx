@@ -43,6 +43,10 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [customItemName, setCustomItemName] = useState<string>('');
   const [customItemPrice, setCustomItemPrice] = useState<number>(0);
+  const [installmentsCount, setInstallmentsCount] = useState<number>(2);
+  const [installmentIntervalDays, setInstallmentIntervalDays] = useState<number>(30);
+  const [firstDueDate, setFirstDueDate] = useState<string>('');
+  const [firstPaidNow, setFirstPaidNow] = useState<boolean>(false);
 
   useEffect(() => {
     if (isOpen && orderId) {
@@ -78,9 +82,13 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
       setBoxNumber(data.boxNumber || 1);
       if (data.entryDate) {
         const d = new Date(data.entryDate);
-        setEntryDate(
-          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-        );
+        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        setEntryDate(iso);
+        setFirstDueDate(iso);
+      }
+      const existingInst = (data as any).installments;
+      if (Array.isArray(existingInst) && existingInst.length > 0) {
+        setInstallmentsCount(existingInst.length);
       }
       setDiscountAmount(data.discountAmount || 0);
       setDiscountJustification(data.discountJustification || '');
@@ -183,6 +191,17 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
           status,
           paymentStatus,
           paymentMethod: paymentMethod || null,
+          ...(paymentMethod === 'CREDIARIO'
+            ? {
+                installmentPlan: {
+                  installmentsCount,
+                  intervalDays: installmentIntervalDays,
+                  firstDueDate: firstDueDate || entryDate || undefined,
+                  firstPaidNow,
+                  firstPaidMethod: 'PIX',
+                },
+              }
+            : {}),
           boxNumber: Number(boxNumber),
           entryDate: entryDate || undefined,
           discountAmount: Number(discountAmount || 0),
@@ -410,17 +429,79 @@ export const OrderEditModal: React.FC<OrderEditModalProps> = ({
                 </label>
                 <select
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPaymentMethod(val);
+                    if (val === 'CREDIARIO' && paymentStatus === 'PAGO') {
+                      setPaymentStatus('PENDENTE');
+                    }
+                  }}
                   className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-xs text-brand-white focus:border-main-gold outline-none"
                 >
                   <option value="PIX">PIX</option>
                   <option value="CARTAO_CREDITO">Cartão de Crédito</option>
                   <option value="CARTAO_DEBITO">Cartão de Débito</option>
                   <option value="DINHEIRO">Dinheiro em Espécie</option>
+                  <option value="CREDIARIO">Crediário da Casa (Parcelado)</option>
                   <option value="FATURADO">Faturado / Convênio</option>
                 </select>
               </div>
             </div>
+
+            {paymentMethod === 'CREDIARIO' && (
+              <div className="p-3.5 rounded-xl bg-surface-container-low border border-main-gold/50 space-y-2.5 text-xs">
+                <span className="font-bold uppercase text-main-gold text-[11px] block">
+                  Crediário da Casa — Configurar Parcelas
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[10px] text-outline block mb-1">Dividir em</label>
+                    <select
+                      value={installmentsCount}
+                      onChange={(e) => setInstallmentsCount(Number(e.target.value))}
+                      className="w-full bg-surface-container border border-surface-container-highest rounded px-2.5 py-1.5 text-main-gold font-bold"
+                    >
+                      <option value={1}>À Vista (1x)</option>
+                      {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
+                        <option key={n} value={n}>
+                          {n}x de {formatCurrency(calculatedTotal / n)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-outline block mb-1">Intervalo</label>
+                    <select
+                      value={installmentIntervalDays}
+                      onChange={(e) => setInstallmentIntervalDays(Number(e.target.value))}
+                      className="w-full bg-surface-container border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white"
+                    >
+                      <option value={30}>Mensal (30 dias)</option>
+                      <option value={15}>Quinzenal (15 dias)</option>
+                      <option value={7}>Semanal (7 dias)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-outline block mb-1">1º Vencimento</label>
+                    <input
+                      type="date"
+                      value={firstDueDate}
+                      onChange={(e) => setFirstDueDate(e.target.value)}
+                      className="w-full bg-surface-container border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white"
+                    />
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-[11px] text-brand-gray cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={firstPaidNow}
+                    onChange={(e) => setFirstPaidNow(e.target.checked)}
+                    className="rounded text-main-gold"
+                  />
+                  <span>Marcar 1ª parcela como já paga no ato</span>
+                </label>
+              </div>
+            )}
 
             {/* Box, Data & Discount */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">

@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { ensureExtraServicesTable, getAllCategories, parseServiceItems } from './extraServices';
+import { computeOrdersPaidAndPending } from './installments';
 
 const router = Router();
 
@@ -94,12 +95,8 @@ router.get('/bi', authMiddleware, async (req: AuthenticatedRequest, res: Respons
     const grossRevenue = orders.reduce((sum, o) => sum + o.originalPrice, 0);
     const totalDiscounts = orders.reduce((sum, o) => sum + o.discountAmount, 0);
     const netRevenue = orders.reduce((sum, o) => sum + o.finalTotal, 0);
-    const paidRevenue = orders
-      .filter((o) => o.paymentStatus === 'PAGO')
-      .reduce((sum, o) => sum + o.finalTotal, 0);
-    const pendingRevenue = orders
-      .filter((o) => o.paymentStatus === 'PENDENTE')
-      .reduce((sum, o) => sum + o.finalTotal, 0);
+    const { paid: paidRevenue, pending: pendingRevenue } =
+      await computeOrdersPaidAndPending(orders);
     const ticketMedio = totalOrders > 0 ? netRevenue / totalOrders : 0;
 
     // Payment methods breakdown
@@ -109,6 +106,7 @@ router.get('/bi', authMiddleware, async (req: AuthenticatedRequest, res: Respons
       CARTAO_DEBITO: 0,
       DINHEIRO: 0,
       FATURADO: 0,
+      CREDIARIO: 0,
     };
     orders.forEach((o) => {
       if (o.paymentMethod && paymentMethods[o.paymentMethod] !== undefined) {

@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
+import { getInstallmentsByOrderId } from './installments';
 
 const router = Router();
 
@@ -56,6 +57,8 @@ router.get('/receipt/:orderId', authMiddleware, async (req: AuthenticatedRequest
     const activeCycle = order.customer.loyaltyCycles[0];
     const loyaltyPoints = activeCycle ? `${activeCycle.currentCount}/10` : '1/10';
 
+    const installments = await getInstallmentsByOrderId(order.id);
+
     const receipt = {
       header: {
         companyName: business?.companyName || 'PRIMO JATO – ESTÉTICA AUTOMOTIVA',
@@ -101,6 +104,7 @@ router.get('/receipt/:orderId', authMiddleware, async (req: AuthenticatedRequest
         total: order.finalTotal,
         paymentMethod: order.paymentMethod || 'Pendente no balcão',
         paymentStatus: order.paymentStatus,
+        installments,
       },
       loyalty: {
         currentProgress: loyaltyPoints,
