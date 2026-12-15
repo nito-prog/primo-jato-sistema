@@ -4,8 +4,58 @@ import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 
 const router = Router();
 
+// Verifica se o cliente é "Cliente a Faturar" (empresas/faturados não participam da fidelidade)
+export async function isCustomerBlockedFromLoyalty(
+  customerId: string,
+  orderId?: string
+): Promise<boolean> {
+  const customer = await prisma.customer.findUnique({
+    where: { id: customerId },
+    select: {
+      document: true,
+      notes: true,
+      serviceOrders: {
+        where: { paymentMethod: 'FATURADO', status: { not: 'CANCELADO' } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+
+  if (!customer) return true;
+
+  const cleanDoc = (customer.document || '').replace(/\D/g, '');
+  if (cleanDoc.length === 14) return true;
+  if ((customer.notes || '').includes('[EMPRESA_FATURAR]')) return true;
+  if (customer.serviceOrders.length > 0) return true;
+
+  if (orderId) {
+    const order = await prisma.serviceOrder.findUnique({
+      where: { id: orderId },
+      select: { paymentMethod: true },
+    });
+    if (order?.paymentMethod === 'FATURADO') return true;
+  }
+
+  try {
+    const contracts = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT "id" FROM "CorporateContract" WHERE "customerId" = $1 LIMIT 1`,
+      customerId
+    );
+    if (contracts.length > 0) return true;
+  } catch {
+    // Tabela CorporateContract pode ainda não ter sido criada
+  }
+
+  return false;
+}
+
 // Helper to record a loyalty point
 export async function recordLoyaltyPoint(customerId: string, vehicleId: string, orderId: string) {
+  if (await isCustomerBlockedFromLoyalty(customerId, orderId)) {
+    return null;
+  }
+
   const now = new Date();
 
   // Find active cycle for this customer/vehicle
@@ -93,7 +143,35 @@ export async function recordLoyaltyPoint(customerId: string, vehicleId: string, 
 // List all loyalty cycles and rewards
 router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
-    const [activeCycles, pendingRewards, recentTransactions] = await Promise.all([
+    let corporateContractIds = new Set<string>();
+    try {
+      const contracts = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT "customerId" FROM "CorporateContract"`
+      );
+      corporateContractIds = new Set(contracts.map((c) => c.customerId));
+    } catch {
+      // Ignora caso tabela ainda não exista
+    }
+
+    const faturadoOrders = await prisma.serviceOrder.findMany({
+      where: { paymentMethod: 'FATURADO', status: { not: 'CANCELADO' } },
+      select: { customerId: true },
+      distinct: ['customerId'],
+    });
+    const faturadoCustomerIds = new Set(faturadoOrders.map((o) => o.customerId));
+
+    const isCorporate = (cust: { id: string; document?: string | null; notes?: string | null } | null | undefined) => {
+      if (!cust) return false;
+      const cleanDoc = (cust.document || '').replace(/\D/g, '');
+      return (
+        corporateContractIds.has(cust.id) ||
+        faturadoCustomerIds.has(cust.id) ||
+        cleanDoc.length === 14 ||
+        (cust.notes || '').includes('[EMPRESA_FATURAR]')
+      );
+    };
+
+    const [activeCyclesRaw, pendingRewardsRaw, recentTransactionsRaw] = await Promise.all([
       prisma.loyaltyCycle.findMany({
         where: { status: 'ACTIVE' },
         include: {
@@ -101,7 +179,6 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
           vehicle: true,
         },
         orderBy: { currentCount: 'desc' },
-        take: 50,
       }),
       prisma.loyaltyReward.findMany({
         where: { isRedeemed: false },
@@ -109,7 +186,7 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
         orderBy: { generatedAt: 'desc' },
       }),
       prisma.loyaltyTransaction.findMany({
-        take: 20,
+        take: 30,
         orderBy: { createdAt: 'desc' },
         include: {
           cycle: {
@@ -118,6 +195,10 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
         },
       }),
     ]);
+
+    const activeCycles = activeCyclesRaw.filter((c) => !isCorporate(c.customer));
+    const pendingRewards = pendingRewardsRaw.filter((r) => !isCorporate(r.customer));
+    const recentTransactions = recentTransactionsRaw.filter((t) => !isCorporate(t.cycle?.customer));
 
     res.json({
       activeCycles,

@@ -337,19 +337,55 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
     const dailyGoal30 = monthlyGoal / 30;
 
     // 4. Intervalos de tempo no fuso horário local (Semana iniciando na Segunda-feira)
+    // Suporta parâmetros opcionais refDate (YYYY-MM-DD), refWeek (YYYY-MM-DD) e refMonth (YYYY-MM)
     const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const weekDayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-    // Hoje (00:00:00 até 23:59:59.999 local)
-    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    // Dia de referência (padrão: Hoje)
+    let refDayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const qRefDate = typeof req.query.refDate === 'string' ? req.query.refDate.trim() : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(qRefDate)) {
+      const [ry, rm, rd] = qRefDate.split('-').map(Number);
+      if (ry >= 2000 && ry <= 2100 && rm >= 1 && rm <= 12 && rd >= 1 && rd <= 31) {
+        refDayDate = new Date(ry, rm - 1, rd, 0, 0, 0, 0);
+      }
+    }
+    const dayStart = new Date(
+      refDayDate.getFullYear(),
+      refDayDate.getMonth(),
+      refDayDate.getDate(),
+      0,
+      0,
+      0,
+      0
+    );
+    const dayEnd = new Date(
+      refDayDate.getFullYear(),
+      refDayDate.getMonth(),
+      refDayDate.getDate(),
+      23,
+      59,
+      59,
+      999
+    );
+    const isTodaySelected = dayStart.getTime() === todayStart.getTime();
 
-    // Semana Atual: Segunda-feira (00:00:00) até Domingo (23:59:59.999)
-    const jsDay = now.getDay(); // 0 = Dom, 1 = Seg, ..., 6 = Sáb
+    // Semana de referência: Segunda-feira (00:00:00) até Domingo (23:59:59.999)
+    let weekAnchor = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const qRefWeek = typeof req.query.refWeek === 'string' ? req.query.refWeek.trim() : '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(qRefWeek)) {
+      const [wy, wm, wd] = qRefWeek.split('-').map(Number);
+      if (wy >= 2000 && wy <= 2100 && wm >= 1 && wm <= 12 && wd >= 1 && wd <= 31) {
+        weekAnchor = new Date(wy, wm - 1, wd, 0, 0, 0, 0);
+      }
+    }
+    const jsDay = weekAnchor.getDay(); // 0 = Dom, 1 = Seg, ..., 6 = Sáb
     const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
     const weekStart = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + diffToMonday,
+      weekAnchor.getFullYear(),
+      weekAnchor.getMonth(),
+      weekAnchor.getDate() + diffToMonday,
       0,
       0,
       0,
@@ -364,26 +400,40 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
       59,
       999
     );
-
-    // Mês Atual: Dia 1 (00:00:00) até último dia do mês / momento atual
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const monthEnd = new Date(
+    const nowJsDay = now.getDay();
+    const nowDiffToMonday = nowJsDay === 0 ? -6 : 1 - nowJsDay;
+    const currentMonday = new Date(
       now.getFullYear(),
       now.getMonth(),
-      lastDayOfMonth,
-      23,
-      59,
-      59,
-      999
+      now.getDate() + nowDiffToMonday,
+      0,
+      0,
+      0,
+      0
     );
+    const isCurrentWeekSelected = weekStart.getTime() === currentMonday.getTime();
+
+    // Mês de referência (padrão: Mês Atual)
+    let refMonthYear = now.getFullYear();
+    let refMonthNum = now.getMonth() + 1; // 1..12
+    const qRefMonth = typeof req.query.refMonth === 'string' ? req.query.refMonth.trim() : '';
+    if (/^\d{4}-\d{2}$/.test(qRefMonth)) {
+      const [my, mm] = qRefMonth.split('-').map(Number);
+      if (my >= 2000 && my <= 2100 && mm >= 1 && mm <= 12) {
+        refMonthYear = my;
+        refMonthNum = mm;
+      }
+    }
+    const monthStart = new Date(refMonthYear, refMonthNum - 1, 1, 0, 0, 0, 0);
+    const lastDayOfMonth = new Date(refMonthYear, refMonthNum, 0).getDate();
+    const monthEnd = new Date(refMonthYear, refMonthNum - 1, lastDayOfMonth, 23, 59, 59, 999);
 
     const [dayBreakdown, weekBreakdown, monthBreakdown] = await Promise.all([
       computeRevenueForRange(dayStart, dayEnd),
       computeRevenueForRange(weekStart, weekEnd),
       computeRevenueForRange(monthStart, monthEnd, {
-        year: now.getFullYear(),
-        month: now.getMonth() + 1,
+        year: refMonthYear,
+        month: refMonthNum,
       }),
     ]);
 
@@ -416,23 +466,587 @@ router.get('/overview', authMiddleware, async (req: AuthenticatedRequest, res: R
       },
       periods: {
         day: buildBreakEvenMetrics(pickRevenue(dayBreakdown), dailyGoal, dayBreakdown, {
-          label: `Hoje (${dayStart.toLocaleDateString('pt-BR')})`,
+          label: isTodaySelected
+            ? `Hoje (${dayStart.toLocaleDateString('pt-BR')})`
+            : `${dayStart.toLocaleDateString('pt-BR')} (${weekDayNames[dayStart.getDay()]})`,
           startDate: dayStart.toISOString(),
           endDate: dayEnd.toISOString(),
         }),
         week: buildBreakEvenMetrics(pickRevenue(weekBreakdown), weeklyGoal, weekBreakdown, {
-          label: `Semana Atual (Seg ${weekStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} a Dom ${weekEnd.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`,
+          label: isCurrentWeekSelected
+            ? `Semana Atual (Seg ${weekStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} a Dom ${weekEnd.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })})`
+            : `Seg ${weekStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })} a Dom ${weekEnd.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })}`,
           startDate: weekStart.toISOString(),
           endDate: weekEnd.toISOString(),
         }),
         month: buildBreakEvenMetrics(pickRevenue(monthBreakdown), monthlyGoal, monthBreakdown, {
-          label: `${monthNames[now.getMonth()]} de ${now.getFullYear()}`,
+          label: `${monthNames[refMonthNum - 1]} de ${refMonthYear}`,
           startDate: monthStart.toISOString(),
           endDate: monthEnd.toISOString(),
         }),
       },
       fixedCosts,
       payrollMembers,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/break-even/history - Histórico de Dias, Semanas (Seg-Dom), Meses e Anos Anteriores
+router.get('/history', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
+  try {
+    await ensureBreakEvenTables();
+
+    const [fixedCosts, payrollMembers, configRows] = await Promise.all([
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "BreakEvenFixedCost" ORDER BY "monthlyAmount" DESC, "createdAt" ASC`
+      ),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "BreakEvenPayrollMember" ORDER BY "createdAt" ASC`
+      ),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "BreakEvenConfig" WHERE "id" = 'default'`
+      ),
+    ]);
+
+    const config = configRows[0] || {
+      operatingDaysPerMonth: 26,
+      weekStartDay: 1,
+      revenueMode: 'ALL',
+    };
+
+    const granularityRaw = String(req.query.granularity || 'DAYS').toUpperCase();
+    const granularity: 'DAYS' | 'WEEKS' | 'MONTHS' | 'YEARS' =
+      granularityRaw === 'WEEKS' || granularityRaw === 'MONTHS' || granularityRaw === 'YEARS'
+        ? granularityRaw
+        : 'DAYS';
+
+    const requestedMode = String(req.query.mode || config.revenueMode || 'ALL').toUpperCase();
+    const activeMode: 'ALL' | 'PAID' = requestedMode === 'PAID' ? 'PAID' : 'ALL';
+    const operatingDays = Math.max(
+      1,
+      Number(req.query.operatingDays || config.operatingDaysPerMonth || 26)
+    );
+
+    const structuralMonthlyTotal = fixedCosts
+      .filter((c) => c.active)
+      .reduce((acc, c) => acc + Number(c.monthlyAmount || 0), 0);
+    const weeklyPayrollTotal = payrollMembers
+      .filter((m) => m.active)
+      .reduce((acc, m) => acc + Number(m.weeklyAmount || 0), 0);
+    const monthlyPayrollEquivalent = weeklyPayrollTotal * WEEKS_PER_MONTH;
+
+    const monthlyGoal = structuralMonthlyTotal + monthlyPayrollEquivalent;
+    const weeklyGoal = monthlyGoal / WEEKS_PER_MONTH;
+    const dailyGoal = monthlyGoal / operatingDays;
+    const annualGoal = monthlyGoal * 12;
+
+    const now = new Date();
+    const monthNames = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+    ];
+    const weekDayShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+    interface TimeBucket {
+      key: string;
+      label: string;
+      subLabel: string;
+      start: Date;
+      end: Date;
+      metaMinima: number;
+      year?: number;
+      month?: number;
+    }
+
+    const buckets: TimeBucket[] = [];
+
+    const parseValidDate = (raw?: string): Date | null => {
+      if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return null;
+      const [y, m, d] = raw.trim().split('-').map(Number);
+      if (!y || y < 2000 || y > 2100 || !m || m < 1 || m > 12 || !d || d < 1 || d > 31) {
+        return null;
+      }
+      const dt = new Date(y, m - 1, d, 0, 0, 0, 0);
+      return isNaN(dt.getTime()) ? null : dt;
+    };
+
+    const snapToMonday = (d: Date): Date => {
+      const jsD = d.getDay();
+      const diff = jsD === 0 ? -6 : 1 - jsD;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + diff, 0, 0, 0, 0);
+    };
+
+    if (granularity === 'DAYS') {
+      let startD: Date;
+      let endD: Date;
+      const parsedStart = parseValidDate(req.query.startDate as string | undefined);
+      const parsedEnd = parseValidDate(req.query.endDate as string | undefined);
+
+      if (parsedStart && parsedEnd) {
+        if (parsedStart.getTime() <= parsedEnd.getTime()) {
+          startD = new Date(parsedStart.getFullYear(), parsedStart.getMonth(), parsedStart.getDate(), 0, 0, 0, 0);
+          endD = new Date(parsedEnd.getFullYear(), parsedEnd.getMonth(), parsedEnd.getDate(), 23, 59, 59, 999);
+        } else {
+          // Inverter automaticamente se o usuário selecionou data inicial maior que a final
+          startD = new Date(parsedEnd.getFullYear(), parsedEnd.getMonth(), parsedEnd.getDate(), 0, 0, 0, 0);
+          endD = new Date(parsedStart.getFullYear(), parsedStart.getMonth(), parsedStart.getDate(), 23, 59, 59, 999);
+        }
+      } else if (parsedStart) {
+        startD = new Date(parsedStart.getFullYear(), parsedStart.getMonth(), parsedStart.getDate(), 0, 0, 0, 0);
+        endD = new Date(parsedStart.getFullYear(), parsedStart.getMonth(), parsedStart.getDate(), 23, 59, 59, 999);
+      } else {
+        const daysCount = Math.min(366, Math.max(1, Number(req.query.count) || 15));
+        endD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+        startD = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate() - (daysCount - 1),
+          0,
+          0,
+          0,
+          0
+        );
+      }
+
+      const cursor = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate(), 0, 0, 0, 0);
+      let guard = 0;
+      while (cursor.getTime() <= endD.getTime() && guard < 400) {
+        const bStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 0, 0, 0, 0);
+        const bEnd = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 23, 59, 59, 999);
+        const iso = `${bStart.getFullYear()}-${String(bStart.getMonth() + 1).padStart(2, '0')}-${String(bStart.getDate()).padStart(2, '0')}`;
+        buckets.push({
+          key: iso,
+          label: bStart.toLocaleDateString('pt-BR'),
+          subLabel: weekDayShort[bStart.getDay()],
+          start: bStart,
+          end: bEnd,
+          metaMinima: dailyGoal,
+        });
+        cursor.setDate(cursor.getDate() + 1);
+        guard++;
+      }
+    } else if (granularity === 'WEEKS') {
+      const currentWeekMonday = snapToMonday(now);
+      const parsedWStart = parseValidDate(req.query.startDate as string | undefined);
+      const parsedWEnd = parseValidDate(req.query.endDate as string | undefined);
+
+      if (parsedWStart && parsedWEnd) {
+        let mStart = snapToMonday(parsedWStart);
+        let mEnd = snapToMonday(parsedWEnd);
+        if (mStart.getTime() > mEnd.getTime()) {
+          const tmp = mStart;
+          mStart = mEnd;
+          mEnd = tmp;
+        }
+        const cursor = new Date(mStart);
+        let guard = 0;
+        while (cursor.getTime() <= mEnd.getTime() && guard < 156) {
+          const wStart = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 0, 0, 0, 0);
+          const wEnd = new Date(
+            wStart.getFullYear(),
+            wStart.getMonth(),
+            wStart.getDate() + 6,
+            23,
+            59,
+            59,
+            999
+          );
+          const sFmt = wStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          const eFmt = wEnd.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          const isoKey = `${wStart.getFullYear()}-${String(wStart.getMonth() + 1).padStart(2, '0')}-${String(wStart.getDate()).padStart(2, '0')}`;
+          buckets.push({
+            key: `W-${isoKey}`,
+            label: `Seg ${sFmt} a Dom ${eFmt}`,
+            subLabel: wStart.getTime() === currentWeekMonday.getTime() ? 'Semana Atual' : 'Seg–Dom',
+            start: wStart,
+            end: wEnd,
+            metaMinima: weeklyGoal,
+          });
+          cursor.setDate(cursor.getDate() + 7);
+          guard++;
+        }
+      } else {
+        const weeksCount = Math.min(104, Math.max(1, Number(req.query.count) || 12));
+        for (let i = weeksCount - 1; i >= 0; i--) {
+          const wStart = new Date(
+            currentWeekMonday.getFullYear(),
+            currentWeekMonday.getMonth(),
+            currentWeekMonday.getDate() - i * 7,
+            0,
+            0,
+            0,
+            0
+          );
+          const wEnd = new Date(
+            wStart.getFullYear(),
+            wStart.getMonth(),
+            wStart.getDate() + 6,
+            23,
+            59,
+            59,
+            999
+          );
+          const sFmt = wStart.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          const eFmt = wEnd.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          const isoKey = `${wStart.getFullYear()}-${String(wStart.getMonth() + 1).padStart(2, '0')}-${String(wStart.getDate()).padStart(2, '0')}`;
+          buckets.push({
+            key: `W-${isoKey}`,
+            label: `Seg ${sFmt} a Dom ${eFmt}`,
+            subLabel: i === 0 ? 'Semana Atual' : `Há ${i} sem.`,
+            start: wStart,
+            end: wEnd,
+            metaMinima: weeklyGoal,
+          });
+        }
+      }
+    } else if (granularity === 'MONTHS') {
+      const qStartMonth = typeof req.query.startMonth === 'string' ? req.query.startMonth.trim() : '';
+      const qEndMonth = typeof req.query.endMonth === 'string' ? req.query.endMonth.trim() : '';
+      const targetYear = req.query.year ? Number(req.query.year) : null;
+
+      if (/^\d{4}-\d{2}$/.test(qStartMonth) && /^\d{4}-\d{2}$/.test(qEndMonth)) {
+        let [sy, sm] = qStartMonth.split('-').map(Number);
+        let [ey, em] = qEndMonth.split('-').map(Number);
+        if (sy >= 2000 && sy <= 2100 && ey >= 2000 && ey <= 2100 && sm >= 1 && sm <= 12 && em >= 1 && em <= 12) {
+          if (sy * 12 + sm > ey * 12 + em) {
+            [sy, ey] = [ey, sy];
+            [sm, em] = [em, sm];
+          }
+          let curY = sy;
+          let curM = sm;
+          let guard = 0;
+          while (curY * 12 + curM <= ey * 12 + em && guard < 120) {
+            const mStart = new Date(curY, curM - 1, 1, 0, 0, 0, 0);
+            const lastDay = new Date(curY, curM, 0).getDate();
+            const mEnd = new Date(curY, curM - 1, lastDay, 23, 59, 59, 999);
+            buckets.push({
+              key: `${curY}-${String(curM).padStart(2, '0')}`,
+              label: `${monthNames[curM - 1]} de ${curY}`,
+              subLabel: `${String(curM).padStart(2, '0')}/${curY}`,
+              start: mStart,
+              end: mEnd,
+              metaMinima: monthlyGoal,
+              year: curY,
+              month: curM,
+            });
+            curM++;
+            if (curM > 12) {
+              curM = 1;
+              curY++;
+            }
+            guard++;
+          }
+        }
+      } else if (targetYear && targetYear >= 2000 && targetYear <= 2100) {
+        const maxMonth = targetYear === now.getFullYear() ? now.getMonth() + 1 : 12;
+        for (let m = 1; m <= maxMonth; m++) {
+          const mStart = new Date(targetYear, m - 1, 1, 0, 0, 0, 0);
+          const lastDay = new Date(targetYear, m, 0).getDate();
+          const mEnd = new Date(targetYear, m - 1, lastDay, 23, 59, 59, 999);
+          buckets.push({
+            key: `${targetYear}-${String(m).padStart(2, '0')}`,
+            label: `${monthNames[m - 1]} de ${targetYear}`,
+            subLabel: `${String(m).padStart(2, '0')}/${targetYear}`,
+            start: mStart,
+            end: mEnd,
+            metaMinima: monthlyGoal,
+            year: targetYear,
+            month: m,
+          });
+        }
+      } else {
+        const monthsCount = Math.min(60, Math.max(1, Number(req.query.count) || 12));
+        for (let i = monthsCount - 1; i >= 0; i--) {
+          const d = new Date(now.getFullYear(), now.getMonth() - i, 1, 0, 0, 0, 0);
+          const y = d.getFullYear();
+          const m = d.getMonth() + 1;
+          const lastDay = new Date(y, m, 0).getDate();
+          const mEnd = new Date(y, m - 1, lastDay, 23, 59, 59, 999);
+          buckets.push({
+            key: `${y}-${String(m).padStart(2, '0')}`,
+            label: `${monthNames[m - 1]} de ${y}`,
+            subLabel: i === 0 ? 'Mês Atual' : `${String(m).padStart(2, '0')}/${y}`,
+            start: d,
+            end: mEnd,
+            metaMinima: monthlyGoal,
+            year: y,
+            month: m,
+          });
+        }
+      }
+    } else {
+      // YEARS
+      let startYear = Math.max(2000, Number(req.query.startYear) || 2024);
+      let endYear = Math.min(2100, Number(req.query.endYear) || now.getFullYear());
+      if (startYear > endYear) {
+        [startYear, endYear] = [endYear, startYear];
+      }
+      for (let y = startYear; y <= endYear; y++) {
+        const yStart = new Date(y, 0, 1, 0, 0, 0, 0);
+        const yEnd = new Date(y, 11, 31, 23, 59, 59, 999);
+        buckets.push({
+          key: String(y),
+          label: `Ano de ${y}`,
+          subLabel: y === now.getFullYear() ? 'Ano Atual' : 'Ano Encerrado',
+          start: yStart,
+          end: yEnd,
+          metaMinima: annualGoal,
+          year: y,
+        });
+      }
+    }
+
+    const costsStructurePayload = {
+      structuralMonthlyTotal: Number(structuralMonthlyTotal.toFixed(2)),
+      weeklyPayrollTotal: Number(weeklyPayrollTotal.toFixed(2)),
+      activeEmployeesCount: payrollMembers.filter((m) => m.active).length,
+      monthlyPayrollEquivalent: Number(monthlyPayrollEquivalent.toFixed(2)),
+      totalMonthlyFixedCost: Number(monthlyGoal.toFixed(2)),
+      weeklyFixedCost: Number(weeklyGoal.toFixed(2)),
+      dailyFixedCost: Number(dailyGoal.toFixed(2)),
+      annualFixedCost: Number(annualGoal.toFixed(2)),
+    };
+
+    if (buckets.length === 0) {
+      res.json({
+        granularity,
+        revenueMode: activeMode,
+        operatingDaysPerMonth: operatingDays,
+        periodTitle: 'Sem período selecionado',
+        costsStructure: costsStructurePayload,
+        totals: {
+          periodsCount: 0,
+          periodsMetGoal: 0,
+          totalFaturado: 0,
+          totalPago: 0,
+          totalPendente: 0,
+          totalMetaAcumulada: 0,
+          faltaAcumulada: 0,
+          excedenteAcumulado: 0,
+          saldoLiquido: 0,
+          percentualAtingido: 0,
+        },
+        rows: [],
+      });
+      return;
+    }
+
+    const overallStart = buckets[0].start;
+    const overallEnd = buckets[buckets.length - 1].end;
+
+    // Buscar todos os lançamentos do intervalo global em lote único
+    const [allOrders, allExtras, allManualRevs, allCorpInvoices] = await Promise.all([
+      prisma.serviceOrder.findMany({
+        where: {
+          status: { not: 'CANCELADO' },
+          entryDate: { gte: overallStart, lte: overallEnd },
+        },
+        select: {
+          id: true,
+          finalTotal: true,
+          paymentStatus: true,
+          entryDate: true,
+        },
+      }),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT "serviceDate", "totalCharged", "costValue", "laborValue", "laborType", "profitValue", "paymentStatus"
+         FROM "ExtraServiceOrder"
+         WHERE "serviceDate" >= $1 AND "serviceDate" <= $2`,
+        overallStart,
+        overallEnd
+      ),
+      prisma.expense.findMany({
+        where: {
+          category: { startsWith: 'RECEITA' },
+          dueDate: { gte: overallStart, lte: overallEnd },
+        },
+        select: {
+          amount: true,
+          status: true,
+          dueDate: true,
+        },
+      }),
+      prisma.$queryRawUnsafe<any[]>(
+        `SELECT "year", "month", "amount", "status", "paidAt", "createdAt"
+         FROM "CorporateMonthlyInvoice"`
+      ),
+    ]);
+
+    // Mapear pagamentos parciais de Crediário em lote único
+    const partialIds = allOrders
+      .filter((o) => o.paymentStatus === 'PARCIAL')
+      .map((o) => o.id);
+    const partialPaidMap = new Map<string, number>();
+    if (partialIds.length > 0) {
+      const instRows = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT "orderId", COALESCE(SUM("amount"), 0)::float AS paid_sum
+         FROM "HouseCreditInstallment"
+         WHERE "orderId" = ANY($1) AND "status" = 'PAGO'
+         GROUP BY "orderId"`,
+        partialIds
+      );
+      for (const r of instRows) {
+        partialPaidMap.set(r.orderId, Number(r.paid_sum || 0));
+      }
+    }
+
+    const rowsChronological = buckets.map((b) => {
+      const sMs = b.start.getTime();
+      const eMs = b.end.getTime();
+
+      const bOrders = allOrders.filter((o) => {
+        const t = new Date(o.entryDate).getTime();
+        return t >= sMs && t <= eMs;
+      });
+
+      let osPaid = 0;
+      let osPending = 0;
+      for (const o of bOrders) {
+        if (o.paymentStatus === 'CANCELADO') continue;
+        const tot = Number(o.finalTotal || 0);
+        if (o.paymentStatus === 'PAGO') {
+          osPaid += tot;
+        } else if (o.paymentStatus === 'PARCIAL') {
+          const p = Math.min(tot, partialPaidMap.get(o.id) || 0);
+          osPaid += p;
+          osPending += Math.max(0, tot - p);
+        } else {
+          osPending += tot;
+        }
+      }
+
+      const bExtras = allExtras.filter((e) => {
+        const t = new Date(e.serviceDate).getTime();
+        return t >= sMs && t <= eMs;
+      });
+      const extraPaid = bExtras
+        .filter((e) => e.paymentStatus === 'PAGO')
+        .reduce((acc, e) => acc + Number(e.totalCharged || 0), 0);
+      const extraPending = bExtras
+        .filter((e) => e.paymentStatus !== 'PAGO')
+        .reduce((acc, e) => acc + Number(e.totalCharged || 0), 0);
+      const extraCost = bExtras.reduce(
+        (acc, e) =>
+          acc +
+          Number(e.costValue || 0) +
+          (e.laborType === 'CUSTO' ? Number(e.laborValue || 0) : 0),
+        0
+      );
+      const extraProfit = bExtras.reduce((acc, e) => acc + Number(e.profitValue || 0), 0);
+
+      const bManual = allManualRevs.filter((m) => {
+        const t = new Date(m.dueDate).getTime();
+        return t >= sMs && t <= eMs;
+      });
+      const manualPaid = bManual
+        .filter((m) => m.status === 'PAGO')
+        .reduce((acc, m) => acc + Number(m.amount || 0), 0);
+      const manualPending = bManual
+        .filter((m) => m.status !== 'PAGO')
+        .reduce((acc, m) => acc + Number(m.amount || 0), 0);
+
+      const bCorp = allCorpInvoices.filter((c) => {
+        if (granularity === 'MONTHS' && b.year && b.month) {
+          return Number(c.year) === b.year && Number(c.month) === b.month;
+        }
+        if (granularity === 'YEARS' && b.year) {
+          return Number(c.year) === b.year;
+        }
+        const refDate = c.paidAt ? new Date(c.paidAt) : new Date(c.createdAt);
+        const t = refDate.getTime();
+        return t >= sMs && t <= eMs;
+      });
+
+      const corporateFixedPaid = bCorp
+        .filter((c) => c.status === 'PAGO')
+        .reduce((acc, c) => acc + Number(c.amount || 0), 0);
+      const corporateFixedPending = bCorp
+        .filter((c) => c.status !== 'PAGO')
+        .reduce((acc, c) => acc + Number(c.amount || 0), 0);
+
+      const totalPaid = osPaid + extraPaid + manualPaid + corporateFixedPaid;
+      const totalPending = osPending + extraPending + manualPending + corporateFixedPending;
+      const totalAll = totalPaid + totalPending;
+
+      const breakdown: PeriodRevenueBreakdown = {
+        osPaid,
+        osPending,
+        osCount: bOrders.length,
+        extraPaid,
+        extraPending,
+        extraCost,
+        extraProfit,
+        extraCount: bExtras.length,
+        manualPaid,
+        manualPending,
+        manualCount: bManual.length,
+        corporateFixedPaid,
+        corporateFixedPending,
+        corporateFixedCount: bCorp.length,
+        totalPaid,
+        totalPending,
+        totalAll,
+      };
+
+      const faturado = activeMode === 'PAID' ? totalPaid : totalAll;
+      return {
+        key: b.key,
+        subLabel: b.subLabel,
+        ...buildBreakEvenMetrics(faturado, b.metaMinima, breakdown, {
+          label: b.label,
+          startDate: b.start.toISOString(),
+          endDate: b.end.toISOString(),
+        }),
+      };
+    });
+
+    const totalFaturado = rowsChronological.reduce((a, r) => a + r.faturado, 0);
+    const totalMetaAcumulada = rowsChronological.reduce((a, r) => a + r.metaMinima, 0);
+    const totalPago = rowsChronological.reduce((a, r) => a + r.breakdown.totalPaid, 0);
+    const totalPendente = rowsChronological.reduce((a, r) => a + r.breakdown.totalPending, 0);
+    const periodsMetGoal = rowsChronological.filter((r) => r.atingiuEquilibrio).length;
+    const saldoLiquido = totalFaturado - totalMetaAcumulada;
+    const percentualMedio =
+      totalMetaAcumulada > 0 ? (totalFaturado / totalMetaAcumulada) * 100 : 0;
+
+    const firstLbl = buckets[0].label;
+    const lastLbl = buckets[buckets.length - 1].label;
+    const periodTitle =
+      buckets.length === 1 ? firstLbl : `${firstLbl} até ${lastLbl}`;
+
+    // Ordenar do mais recente para o mais antigo para exibição na tabela
+    const rowsNewestFirst = [...rowsChronological].reverse();
+
+    res.json({
+      granularity,
+      revenueMode: activeMode,
+      operatingDaysPerMonth: operatingDays,
+      periodTitle,
+      costsStructure: {
+        structuralMonthlyTotal: Number(structuralMonthlyTotal.toFixed(2)),
+        weeklyPayrollTotal: Number(weeklyPayrollTotal.toFixed(2)),
+        activeEmployeesCount: payrollMembers.filter((m) => m.active).length,
+        monthlyPayrollEquivalent: Number(monthlyPayrollEquivalent.toFixed(2)),
+        totalMonthlyFixedCost: Number(monthlyGoal.toFixed(2)),
+        weeklyFixedCost: Number(weeklyGoal.toFixed(2)),
+        dailyFixedCost: Number(dailyGoal.toFixed(2)),
+        annualFixedCost: Number(annualGoal.toFixed(2)),
+      },
+      totals: {
+        periodsCount: rowsChronological.length,
+        periodsMetGoal,
+        totalFaturado: Number(totalFaturado.toFixed(2)),
+        totalPago: Number(totalPago.toFixed(2)),
+        totalPendente: Number(totalPendente.toFixed(2)),
+        totalMetaAcumulada: Number(totalMetaAcumulada.toFixed(2)),
+        faltaAcumulada: Number(Math.max(totalMetaAcumulada - totalFaturado, 0).toFixed(2)),
+        excedenteAcumulado: Number(Math.max(totalFaturado - totalMetaAcumulada, 0).toFixed(2)),
+        saldoLiquido: Number(saldoLiquido.toFixed(2)),
+        percentualAtingido: Number(percentualMedio.toFixed(2)),
+      },
+      rows: rowsNewestFirst,
     });
   } catch (err) {
     next(err);

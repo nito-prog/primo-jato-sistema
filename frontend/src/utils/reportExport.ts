@@ -1,4 +1,10 @@
-import { BiReportData, FinancialSummary, Expense } from '../types';
+import {
+  BiReportData,
+  FinancialSummary,
+  Expense,
+  BreakEvenHistoryResponse,
+  BreakEvenOverviewResponse,
+} from '../types';
 import { formatCurrency } from './currency';
 
 /**
@@ -416,6 +422,261 @@ export function exportReportToCsv(data: BiReportData, dateLabel: string) {
   const link = document.createElement('a');
   link.setAttribute('href', url);
   link.setAttribute('download', getCleanFilename('relatorio_primo_jato', dateLabel, 'csv'));
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Exporta o Relatório Histórico do Ponto de Equilíbrio (Dias, Semanas, Meses ou Anos Anteriores) para Excel (.xls)
+ */
+export function exportBreakEvenToExcel(
+  history: BreakEvenHistoryResponse,
+  overview?: BreakEvenOverviewResponse | null
+) {
+  const now = new Date().toLocaleString('pt-BR');
+  const safeTotals = history.totals || {
+    periodsCount: 0,
+    periodsMetGoal: 0,
+    totalFaturado: 0,
+    totalPago: 0,
+    totalPendente: 0,
+    totalMetaAcumulada: 0,
+    faltaAcumulada: 0,
+    excedenteAcumulado: 0,
+    saldoLiquido: 0,
+    percentualAtingido: 0,
+  };
+  const safeRows = Array.isArray(history.rows) ? history.rows : [];
+
+  const granularityLabels: Record<string, string> = {
+    DAYS: 'DIAS ANTERIORES (META DIÁRIA)',
+    WEEKS: 'SEMANAS ANTERIORES - SEGUNDA A DOMINGO (META SEMANAL)',
+    MONTHS: 'MESES ANTERIORES (META MENSAL)',
+    YEARS: 'ANOS ANTERIORES (META ANUAL)',
+  };
+
+  const granularityShort: Record<string, string> = {
+    DAYS: 'dias',
+    WEEKS: 'semanas',
+    MONTHS: 'meses',
+    YEARS: 'anos',
+  };
+
+  const modeLabel =
+    history.revenueMode === 'PAID'
+      ? 'SÓ CAIXA PAGO (VALORES EFETIVAMENTE RECEBIDOS)'
+      : 'TODO O SALDO (PAGO + A RECEBER)';
+
+  const activeFixedCosts = overview?.fixedCosts?.filter((c) => c.active) || [];
+  const activePayroll = overview?.payrollMembers?.filter((m) => m.active) || [];
+
+  const html = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta http-equiv="content-type" content="application/vnd.ms-excel; charset=UTF-8">
+        <style>
+          body { font-family: Calibri, Arial, sans-serif; }
+          .title { font-size: 16pt; font-weight: bold; color: #151515; }
+          .subtitle { font-size: 10pt; color: #555555; }
+          .section-title { font-size: 11pt; font-weight: bold; background-color: #D99A00; color: #ffffff; padding: 6px 10px; text-align: left; }
+          table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+          th { background-color: #1F1F1F; color: #F2B705; font-weight: bold; border: 1px solid #CCCCCC; padding: 6px 8px; font-size: 9.5pt; text-align: left; }
+          td { border: 1px solid #DDDDDD; padding: 5px 8px; font-size: 9pt; }
+          .text-right { text-align: right; }
+          .text-center { text-align: center; }
+          .highlight { font-weight: bold; color: #000000; }
+          .success { color: #10B981; font-weight: bold; }
+          .warning { color: #F59E0B; font-weight: bold; }
+          .danger { color: #DC2626; font-weight: bold; }
+          .kpi-table th { background-color: #262626; color: #FFFFFF; }
+          .kpi-table td { font-size: 10.5pt; font-weight: bold; }
+        </style>
+      </head>
+      <body>
+        <table>
+          <tr>
+            <td colspan="13" class="title">PRIMO JATO – ESTÉTICA AUTOMOTIVA</td>
+          </tr>
+          <tr>
+            <td colspan="13" class="subtitle">CNPJ: 57.981.514/0001-92 | Telefone: (81) 99755-8716 | Endereço: Rua Floriano Peixoto, 383 - Prazeres, Jaboatão dos Guararapes/PE</td>
+          </tr>
+          <tr>
+            <td colspan="13" class="subtitle">
+              <strong>RELATÓRIO DE PONTO DE EQUILÍBRIO & METAS – ${granularityLabels[history.granularity] || history.granularity}</strong>
+            </td>
+          </tr>
+          <tr>
+            <td colspan="13" class="subtitle">
+              Recorte Analisado: <strong>${history.periodTitle}</strong> | Base: <strong>${modeLabel}</strong> | Operação: <strong>${history.operatingDaysPerMonth} dias/mês</strong> | Gerado em: ${now}
+            </td>
+          </tr>
+        </table>
+
+        <!-- 1. ESTRUTURA DE CUSTOS FIXOS & METAS DE REFERÊNCIA -->
+        <table>
+          <tr>
+            <th colspan="7" class="section-title">1. ESTRUTURA DE CUSTO FIXO & METAS DE PONTO DE EQUILÍBRIO</th>
+          </tr>
+          <tr class="kpi-table">
+            <th>Custos Fixos Estruturais (Mês)</th>
+            <th>Folha Semanal (${history.costsStructure.activeEmployeesCount} func.)</th>
+            <th>Folha Mensal (× 4,3333)</th>
+            <th>Meta Diária (${history.operatingDaysPerMonth}d/mês)</th>
+            <th>Meta Semanal (Seg-Dom)</th>
+            <th>Meta Mensal Total</th>
+            <th>Meta Anual (12 Meses)</th>
+          </tr>
+          <tr>
+            <td class="text-right">${formatCurrency(history.costsStructure.structuralMonthlyTotal)}</td>
+            <td class="text-right">${formatCurrency(history.costsStructure.weeklyPayrollTotal)}</td>
+            <td class="text-right">${formatCurrency(history.costsStructure.monthlyPayrollEquivalent)}</td>
+            <td class="text-right highlight">${formatCurrency(history.costsStructure.dailyFixedCost)}</td>
+            <td class="text-right highlight">${formatCurrency(history.costsStructure.weeklyFixedCost)}</td>
+            <td class="text-right highlight" style="color: #D99A00;">${formatCurrency(history.costsStructure.totalMonthlyFixedCost)}</td>
+            <td class="text-right highlight">${formatCurrency(history.costsStructure.annualFixedCost)}</td>
+          </tr>
+        </table>
+
+        <!-- 2. RESUMO CONSOLIDADO DO PERÍODO HISTÓRICO -->
+        <table>
+          <tr>
+            <th colspan="7" class="section-title">2. CONSOLIDADO ACUMULADO DO PERÍODO (${history.periodTitle})</th>
+          </tr>
+          <tr class="kpi-table">
+            <th>Períodos Analisados</th>
+            <th>Períodos que Bateram Meta</th>
+            <th>Total Faturado Acumulado</th>
+            <th>Total Pago (Caixa)</th>
+            <th>Total A Receber</th>
+            <th>Meta Mínima Acumulada</th>
+            <th>Saldo Líquido vs. Meta (% Atingido)</th>
+          </tr>
+          <tr>
+            <td class="text-center highlight">${safeTotals.periodsCount}</td>
+            <td class="text-center success">${safeTotals.periodsMetGoal} de ${safeTotals.periodsCount}</td>
+            <td class="text-right highlight">${formatCurrency(safeTotals.totalFaturado)}</td>
+            <td class="text-right success">${formatCurrency(safeTotals.totalPago)}</td>
+            <td class="text-right warning">${formatCurrency(safeTotals.totalPendente)}</td>
+            <td class="text-right highlight">${formatCurrency(safeTotals.totalMetaAcumulada)}</td>
+            <td class="text-right ${safeTotals.saldoLiquido >= 0 ? 'success' : 'danger'}">
+              ${safeTotals.saldoLiquido >= 0 ? '+ ' : '- '}${formatCurrency(Math.abs(safeTotals.saldoLiquido))} (${safeTotals.percentualAtingido.toFixed(1)}%)
+            </td>
+          </tr>
+        </table>
+
+        <!-- 3. DETALHAMENTO POR PERÍODO (DIAS / SEMANAS / MESES / ANOS) -->
+        <table>
+          <tr>
+            <th colspan="13" class="section-title">3. HISTÓRICO DETALHADO POR PERÍODO (${granularityLabels[history.granularity] || ''})</th>
+          </tr>
+          <tr>
+            <th>Período</th>
+            <th>Ref.</th>
+            <th class="text-right">O.S. Lava Jato</th>
+            <th class="text-right">Outros Serviços</th>
+            <th class="text-right">Receitas Avulsas</th>
+            <th class="text-right">Mensal. Empresas</th>
+            <th class="text-right">Pago (Caixa)</th>
+            <th class="text-right">A Receber</th>
+            <th class="text-right">Total Faturado</th>
+            <th class="text-right">Meta Mínima</th>
+            <th class="text-right">Faltou Faturar</th>
+            <th class="text-right">Lucro Acima da Meta</th>
+            <th class="text-center">Status (% Meta)</th>
+          </tr>
+          ${safeRows
+            .map((row) => {
+              const osTotal = row.breakdown.osPaid + row.breakdown.osPending;
+              const extraTotal = row.breakdown.extraPaid + row.breakdown.extraPending;
+              const manualTotal = row.breakdown.manualPaid + row.breakdown.manualPending;
+              const corpTotal =
+                row.breakdown.corporateFixedPaid + row.breakdown.corporateFixedPending;
+
+              return `
+                <tr>
+                  <td class="highlight">${row.label}</td>
+                  <td>${row.subLabel || '-'}</td>
+                  <td class="text-right">${formatCurrency(osTotal)} (${row.breakdown.osCount})</td>
+                  <td class="text-right">${formatCurrency(extraTotal)} (${row.breakdown.extraCount})</td>
+                  <td class="text-right">${formatCurrency(manualTotal)} (${row.breakdown.manualCount})</td>
+                  <td class="text-right">${formatCurrency(corpTotal)} (${row.breakdown.corporateFixedCount})</td>
+                  <td class="text-right success">${formatCurrency(row.breakdown.totalPaid)}</td>
+                  <td class="text-right warning">${formatCurrency(row.breakdown.totalPending)}</td>
+                  <td class="text-right highlight">${formatCurrency(row.faturado)}</td>
+                  <td class="text-right">${formatCurrency(row.metaMinima)}</td>
+                  <td class="text-right ${row.faltaFaturar > 0 ? 'danger' : ''}">
+                    ${row.faltaFaturar > 0 ? formatCurrency(row.faltaFaturar) : 'R$ 0,00'}
+                  </td>
+                  <td class="text-right ${row.excedente > 0 ? 'success' : ''}">
+                    ${row.excedente > 0 ? '+ ' + formatCurrency(row.excedente) : 'R$ 0,00'}
+                  </td>
+                  <td class="text-center ${row.atingiuEquilibrio ? 'success' : 'warning'}">
+                    ${row.atingiuEquilibrio ? 'META BATIDA' : 'ABAIXO DA META'} (${row.percentualAtingido.toFixed(1)}%)
+                  </td>
+                </tr>
+              `;
+            })
+            .join('')}
+        </table>
+
+        ${
+          activeFixedCosts.length > 0 || activePayroll.length > 0
+            ? `
+          <table>
+            <tr>
+              <th colspan="4" class="section-title">4. COMPOSIÇÃO ATIVA DOS CUSTOS FIXOS E FOLHA SEMANAL</th>
+            </tr>
+            <tr>
+              <th>Tipo</th>
+              <th>Descrição / Colaborador</th>
+              <th>Categoria / Função</th>
+              <th class="text-right">Valor Mensal Considerado</th>
+            </tr>
+            ${activeFixedCosts
+              .map(
+                (c) => `
+              <tr>
+                <td>Custo Fixo Mensal</td>
+                <td class="highlight">${c.name}</td>
+                <td>${c.category}</td>
+                <td class="text-right">${formatCurrency(c.monthlyAmount)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+            ${activePayroll
+              .map(
+                (m) => `
+              <tr>
+                <td>Folha Semanal (${formatCurrency(m.weeklyAmount)}/sem × 4,3333)</td>
+                <td class="highlight">${m.name}</td>
+                <td>${m.role}</td>
+                <td class="text-right">${formatCurrency(m.weeklyAmount * (52 / 12))}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </table>
+        `
+            : ''
+        }
+      </body>
+    </html>
+  `;
+
+  const blob = new Blob(['\ufeff', html], {
+    type: 'application/vnd.ms-excel;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = getCleanFilename(
+    `ponto_equilibrio_${granularityShort[history.granularity] || 'historico'}`,
+    history.periodTitle,
+    'xls'
+  );
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

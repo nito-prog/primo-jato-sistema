@@ -21,6 +21,7 @@ import { QuotesPage } from './pages/QuotesPage';
 import { PendingOrdersPage } from './pages/PendingOrdersPage';
 import { ExtraServicesPage } from './pages/ExtraServicesPage';
 import { BreakEvenPage } from './pages/BreakEvenPage';
+import { ClubPage } from './pages/ClubPage';
 import { Permission } from './types';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -81,6 +82,7 @@ export const App: React.FC = () => {
             <Route path="orcamentos" element={<PermissionRoute permission="ORDERS_CREATE"><QuotesPage /></PermissionRoute>} />
             <Route path="outros-servicos" element={<PermissionRoute permission="ORDERS_CREATE"><ExtraServicesPage /></PermissionRoute>} />
             <Route path="kanban" element={<PermissionRoute permission="KANBAN_MANAGE"><KanbanPage /></PermissionRoute>} />
+            <Route path="clube" element={<ClubPage />} />
             <Route path="financeiro" element={<PermissionRoute permission="FINANCIAL_MANAGE"><FinancialPage /></PermissionRoute>} />
             <Route path="ponto-equilibrio" element={<PermissionRoute permission="FINANCIAL_MANAGE"><BreakEvenPage /></PermissionRoute>} />
             <Route path="pendentes" element={<PermissionRoute permission="ORDERS_CREATE"><PendingOrdersPage /></PermissionRoute>} />

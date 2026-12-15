@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { formatCurrency } from '../utils/currency';
 import { CurrencyInput } from '../components/CurrencyInput';
+import { VEHICLE_TYPE_OPTIONS, getVehicleTypeShort } from '../utils/vehicleTypes';
 
 const MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -125,8 +126,18 @@ export const ExtraServicesPage: React.FC = () => {
   const [quickBrand, setQuickBrand] = useState<string>('');
   const [quickModel, setQuickModel] = useState<string>('');
   const [quickColor, setQuickColor] = useState<string>('');
+  const [quickType, setQuickType] = useState<string>('CARRO');
   const [quickDuplicatePlate, setQuickDuplicatePlate] = useState<any | null>(null);
   const [savingQuickCustomer, setSavingQuickCustomer] = useState<boolean>(false);
+
+  // Adicionar novo veículo em cliente já cadastrado
+  const [showAddVehicleToSelected, setShowAddVehicleToSelected] = useState<boolean>(false);
+  const [addVehType, setAddVehType] = useState<string>('CARRO');
+  const [addVehPlate, setAddVehPlate] = useState<string>('');
+  const [addVehBrand, setAddVehBrand] = useState<string>('');
+  const [addVehModel, setAddVehModel] = useState<string>('');
+  const [addVehColor, setAddVehColor] = useState<string>('');
+  const [savingAddedVehicle, setSavingAddedVehicle] = useState<boolean>(false);
 
   // Lavagens do sistema selecionadas (enviadas ao Kanban)
   const [selectedWashes, setSelectedWashes] = useState<Service[]>([]);
@@ -164,7 +175,7 @@ export const ExtraServicesPage: React.FC = () => {
           () => DEFAULT_CATEGORIES
         ),
         apiRequest<Service[]>('/services').catch(() => []),
-        apiRequest<{ data: Customer[] }>('/customers?limit=200').catch(() => ({ data: [] })),
+        apiRequest<{ data: Customer[] }>('/customers?limit=200', { forceRefresh: true }).catch(() => ({ data: [] })),
         apiRequest<any[]>('/team/options').catch(() => []),
       ]);
       setData(res);
@@ -183,6 +194,31 @@ export const ExtraServicesPage: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [selectedMonth, selectedYear]);
+
+  // Busca dinâmica no servidor para garantir todos os clientes e veículos atualizados
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const q = customerSearch.trim();
+    if (q.length < 2) return;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiRequest<{ data: Customer[] }>(
+          `/customers?search=${encodeURIComponent(q)}&limit=50`,
+          { forceRefresh: true }
+        );
+        if (res?.data && res.data.length > 0) {
+          setCustomers((prev) => {
+            const map = new Map(prev.map((c) => [c.id, c]));
+            res.data.forEach((c) => map.set(c.id, c));
+            return Array.from(map.values());
+          });
+        }
+      } catch {
+        // fallback silencioso na lista local
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [customerSearch, isModalOpen]);
 
   const handlePrevMonth = () => {
     if (selectedMonth === 1) {
@@ -374,18 +410,95 @@ export const ExtraServicesPage: React.FC = () => {
       .slice(0, 15);
   }, [customers, customerSearch]);
 
-  const handlePickCustomer = (c: Customer) => {
+  const selectedCustomerObj = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
+  const selectedCustomerVehicles = selectedCustomerObj?.vehicles || [];
+
+  const handleSelectCustomerVehicle = (v: Vehicle) => {
+    setSelectedVehicleId(v.id);
+    setFormVehiclePlate(v.plate);
+    setFormVehicleModel(`${v.brand} ${v.model}`.trim());
+  };
+
+  const handlePickCustomer = async (c: Customer) => {
+    const searchNorm = customerSearch.trim().replace(/[^A-Za-z0-9]/g, '').toLowerCase();
     setSelectedCustomerId(c.id);
     setFormCustomerName(c.name);
     setCustomerSearch(c.name);
     setShowCustomerDropdown(false);
-    if (c.vehicles && c.vehicles.length > 0) {
-      const v = c.vehicles[0];
-      setSelectedVehicleId(v.id);
-      setFormVehiclePlate(v.plate);
-      setFormVehicleModel(`${v.brand} ${v.model}`.trim());
-    } else {
-      setSelectedVehicleId('');
+    setShowAddVehicleToSelected(false);
+
+    const pickFromList = (vehicles: Vehicle[]) => {
+      if (!vehicles || vehicles.length === 0) {
+        setSelectedVehicleId('');
+        return;
+      }
+      const matched =
+        (searchNorm
+          ? vehicles.find((v) =>
+              v.plate.replace(/[^A-Za-z0-9]/g, '').toLowerCase().includes(searchNorm)
+            )
+          : undefined) || vehicles[0];
+      handleSelectCustomerVehicle(matched);
+    };
+
+    pickFromList(c.vehicles || []);
+
+    // Busca ficha completa do cliente para garantir que todos os veículos cadastrados dele apareçam
+    try {
+      const full = await apiRequest<Customer>(`/customers/${c.id}`, { forceRefresh: true });
+      if (full && Array.isArray(full.vehicles)) {
+        setCustomers((prev) =>
+          prev.map((item) => (item.id === full.id ? { ...item, vehicles: full.vehicles } : item))
+        );
+        pickFromList(full.vehicles);
+      }
+    } catch {
+      // mantém veículos já carregados
+    }
+  };
+
+  const handleAddVehicleToSelectedCustomer = async () => {
+    if (!selectedCustomerId) return;
+    const cleanPlate = addVehPlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (cleanPlate.length < 7) {
+      showToast('error', 'Informe uma placa válida para o novo veículo.');
+      return;
+    }
+    try {
+      setSavingAddedVehicle(true);
+      const createdVeh = await apiRequest<Vehicle>('/vehicles', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: selectedCustomerId,
+          plate: cleanPlate,
+          vehicleType: addVehType,
+          brand: addVehBrand.trim() || 'Geral',
+          model: addVehModel.trim() || 'Modelo Padrão',
+          color: addVehColor.trim() || 'Preto',
+        }),
+      });
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === selectedCustomerId
+            ? { ...c, vehicles: [...(c.vehicles || []), createdVeh] }
+            : c
+        )
+      );
+      handleSelectCustomerVehicle(createdVeh);
+      setAddVehPlate('');
+      setAddVehBrand('');
+      setAddVehModel('');
+      setAddVehColor('');
+      setAddVehType('CARRO');
+      setShowAddVehicleToSelected(false);
+      showToast('success', `Veículo ${createdVeh.plate} adicionado ao cliente e selecionado!`);
+    } catch (err: any) {
+      showToast('error', err.message || 'Erro ao adicionar veículo.');
+    } finally {
+      setSavingAddedVehicle(false);
     }
   };
 
@@ -426,6 +539,7 @@ export const ExtraServicesPage: React.FC = () => {
         body: JSON.stringify({
           customerId: createdCust.id,
           plate: cleanPlate,
+          vehicleType: quickType,
           brand: quickBrand.trim() || 'Geral',
           model: quickModel.trim() || 'Modelo Padrão',
           color: quickColor.trim() || 'Preto',
@@ -1223,7 +1337,21 @@ export const ExtraServicesPage: React.FC = () => {
                         />
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="text-outline font-semibold block mb-1">Tipo</label>
+                        <select
+                          value={quickType}
+                          onChange={(e) => setQuickType(e.target.value)}
+                          className="w-full bg-graphite-black border border-surface-container-highest rounded px-2.5 py-1.5 text-brand-white"
+                        >
+                          {VEHICLE_TYPE_OPTIONS.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <div>
                         <label className="text-outline font-semibold block mb-1">Marca</label>
                         <input
@@ -1322,8 +1450,8 @@ export const ExtraServicesPage: React.FC = () => {
                         placeholder="Digite nome ou placa..."
                         className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
                       />
-                      {showCustomerDropdown && filteredCustomers.length > 0 && !editingId && (
-                        <div className="absolute z-30 left-0 right-0 mt-1 max-h-44 overflow-y-auto bg-graphite-black border border-main-gold/50 rounded-lg shadow-2xl divide-y divide-surface-container-highest">
+                      {showCustomerDropdown && filteredCustomers.length > 0 && (
+                        <div className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-graphite-black border border-main-gold/50 rounded-lg shadow-2xl divide-y divide-surface-container-highest">
                           {filteredCustomers.map((c) => (
                             <button
                               key={c.id}
@@ -1331,7 +1459,14 @@ export const ExtraServicesPage: React.FC = () => {
                               onMouseDown={() => handlePickCustomer(c)}
                               className="w-full text-left px-3 py-2 hover:bg-surface-container text-[11px]"
                             >
-                              <p className="font-bold text-brand-white truncate">{c.name}</p>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-bold text-brand-white truncate">{c.name}</p>
+                                {c.vehicles && c.vehicles.length > 1 && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-main-gold/20 text-main-gold font-bold shrink-0">
+                                    {c.vehicles.length} veículos
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-outline truncate">
                                 {c.vehicles && c.vehicles.length > 0
                                   ? c.vehicles.map((v) => `${v.plate} (${v.model})`).join(', ')
@@ -1366,9 +1501,148 @@ export const ExtraServicesPage: React.FC = () => {
                 )}
 
                 {selectedCustomerId && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-color-success">
-                    <span className="material-symbols-outlined text-sm">check_circle</span>
-                    <span>Cliente vinculado ao cadastro ({formCustomerName} • {formVehiclePlate})</span>
+                  <div className="pt-2.5 border-t border-surface-container-highest space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] text-color-success font-semibold">
+                        <span className="material-symbols-outlined text-sm">check_circle</span>
+                        <span>
+                          Cliente vinculado: <strong className="text-brand-white">{formCustomerName}</strong> • Escolha o veículo ({selectedCustomerVehicles.length} cadastrado{selectedCustomerVehicles.length === 1 ? '' : 's'}):
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAddVehicleToSelected((v) => !v)}
+                        className="px-2.5 py-1 rounded bg-surface-container-lowest hover:bg-surface-container-high border border-main-gold/40 text-main-gold font-bold text-[10px] flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-xs">add</span>
+                        + Acrescentar Veículo neste Cliente
+                      </button>
+                    </div>
+
+                    {showAddVehicleToSelected && (
+                      <div className="p-3 rounded-lg bg-surface-container-lowest border border-main-gold/40 space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          <div>
+                            <label className="text-[10px] text-outline block mb-0.5">Tipo</label>
+                            <select
+                              value={addVehType}
+                              onChange={(e) => setAddVehType(e.target.value)}
+                              className="w-full bg-graphite-black border border-surface-container-highest rounded px-2 py-1.5 text-brand-white"
+                            >
+                              {VEHICLE_TYPE_OPTIONS.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-outline block mb-0.5">Placa *</label>
+                            <input
+                              type="text"
+                              value={addVehPlate}
+                              onChange={(e) => setAddVehPlate(e.target.value.toUpperCase())}
+                              placeholder="ABC1D23"
+                              className="w-full bg-graphite-black border border-surface-container-highest rounded px-2 py-1.5 text-brand-white font-mono uppercase"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-outline block mb-0.5">Marca</label>
+                            <input
+                              type="text"
+                              value={addVehBrand}
+                              onChange={(e) => setAddVehBrand(e.target.value)}
+                              placeholder="Ex: Fiat"
+                              className="w-full bg-graphite-black border border-surface-container-highest rounded px-2 py-1.5 text-brand-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-outline block mb-0.5">Modelo</label>
+                            <input
+                              type="text"
+                              value={addVehModel}
+                              onChange={(e) => setAddVehModel(e.target.value)}
+                              placeholder="Ex: Toro"
+                              className="w-full bg-graphite-black border border-surface-container-highest rounded px-2 py-1.5 text-brand-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-outline block mb-0.5">Cor</label>
+                            <input
+                              type="text"
+                              value={addVehColor}
+                              onChange={(e) => setAddVehColor(e.target.value)}
+                              placeholder="Branco"
+                              className="w-full bg-graphite-black border border-surface-container-highest rounded px-2 py-1.5 text-brand-white"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowAddVehicleToSelected(false)}
+                            className="px-2.5 py-1 text-[11px] text-brand-gray hover:text-brand-white"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingAddedVehicle}
+                            onClick={handleAddVehicleToSelectedCustomer}
+                            className="px-3 py-1 rounded bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] uppercase"
+                          >
+                            {savingAddedVehicle ? 'Salvando...' : 'Salvar e Usar Este Veículo'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedCustomerVehicles.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {selectedCustomerVehicles.map((v) => {
+                          const isSelected =
+                            selectedVehicleId === v.id ||
+                            (!selectedVehicleId && formVehiclePlate === v.plate);
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => handleSelectCustomerVehicle(v)}
+                              className={`p-2.5 rounded-lg border text-left transition flex items-center justify-between gap-2 ${
+                                isSelected
+                                  ? 'bg-main-gold/15 border-main-gold shadow-gold-glow'
+                                  : 'bg-surface-container-lowest border-surface-container-highest hover:border-main-gold/50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono font-bold text-xs text-main-gold">
+                                    {v.plate}
+                                  </span>
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-surface-container text-brand-gray">
+                                    {getVehicleTypeShort(v.vehicleType)}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] font-semibold text-brand-white truncate mt-0.5">
+                                  {v.brand} {v.model}
+                                </p>
+                                {v.color && (
+                                  <p className="text-[10px] text-outline truncate">{v.color}</p>
+                                )}
+                              </div>
+                              <span
+                                className={`material-symbols-outlined text-base shrink-0 ${
+                                  isSelected ? 'text-main-gold' : 'text-outline'
+                                }`}
+                              >
+                                {isSelected ? 'radio_button_checked' : 'radio_button_unchecked'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

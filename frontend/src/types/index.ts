@@ -592,3 +592,254 @@ export interface BreakEvenOverviewResponse {
   fixedCosts: BreakEvenFixedCost[];
   payrollMembers: BreakEvenPayrollMember[];
 }
+
+export type BreakEvenHistoryGranularity = 'DAYS' | 'WEEKS' | 'MONTHS' | 'YEARS';
+
+export interface BreakEvenHistoryRow extends BreakEvenPeriodMetrics {
+  key: string;
+  subLabel: string;
+}
+
+export interface BreakEvenHistoryResponse {
+  granularity: BreakEvenHistoryGranularity;
+  revenueMode: 'ALL' | 'PAID';
+  operatingDaysPerMonth: number;
+  periodTitle: string;
+  costsStructure: {
+    structuralMonthlyTotal: number;
+    weeklyPayrollTotal: number;
+    activeEmployeesCount: number;
+    monthlyPayrollEquivalent: number;
+    totalMonthlyFixedCost: number;
+    weeklyFixedCost: number;
+    dailyFixedCost: number;
+    annualFixedCost: number;
+  };
+  totals: {
+    periodsCount: number;
+    periodsMetGoal: number;
+    totalFaturado: number;
+    totalPago: number;
+    totalPendente: number;
+    totalMetaAcumulada: number;
+    faltaAcumulada: number;
+    excedenteAcumulado: number;
+    saldoLiquido: number;
+    percentualAtingido: number;
+  };
+  rows: BreakEvenHistoryRow[];
+}
+
+// =========================================================================
+// CLUBE PRIMO JATO (Assinatura Mensal de Lavagem)
+// =========================================================================
+
+export type ClubVehicleSize = 'carro_pequeno' | 'suv' | 'pickup';
+export type ClubWashType = 'simples' | 'cera_blend';
+export type ClubSubscriptionStatus =
+  | 'ativa'
+  | 'aguardando_pagamento'
+  | 'pausada'
+  | 'cancelada'
+  | 'inadimplente';
+export type ClubPaymentMethod = 'pix' | 'cartao';
+export type ClubPaymentStatus = 'pendente' | 'pago' | 'atrasado';
+
+export interface ClubPlan {
+  id: string;
+  nome: string;
+  lavagens_por_mes: number;
+  tipo_lavagem: ClubWashType;
+  preco_carro_pequeno: number;
+  preco_suv: number;
+  preco_pickup: number;
+  ativo: boolean;
+  ordem?: number;
+  descricao?: string | null;
+}
+
+export interface ClubConfig {
+  id: string;
+  dias_tolerancia_inadimplencia: number;
+}
+
+export interface ClubPayment {
+  id: string;
+  assinatura_id: string;
+  competencia: string;
+  ciclo_inicio?: string | null;
+  ciclo_fim?: string | null;
+  valor: number;
+  forma_pagamento: ClubPaymentMethod;
+  status: ClubPaymentStatus;
+  data_vencimento: string;
+  data_pagamento?: string | null;
+  observacoes?: string | null;
+  cliente_nome?: string;
+  cliente_whatsapp?: string;
+  veiculo_placa?: string;
+  veiculo_modelo?: string;
+  veiculo_porte?: ClubVehicleSize;
+  plano_nome?: string;
+  assinatura_status?: string;
+}
+
+export interface ClubUsage {
+  id: string;
+  assinatura_id: string;
+  data_uso: string;
+  tipo_lavagem: ClubWashType;
+  registrado_por: string;
+  excecao_dia: boolean;
+  observacoes?: string | null;
+}
+
+export interface ClubHistoryEvent {
+  id: string;
+  assinatura_id: string;
+  tipo_evento: string;
+  descricao: string;
+  registrado_por?: string | null;
+  created_at: string;
+}
+
+export interface ClubSubscription {
+  id: string;
+  cliente_id: string;
+  veiculo_id: string;
+  plano_id: string;
+  valor_mensal: number;
+  dia_vencimento: number;
+  data_inicio: string;
+  ciclo_inicio: string;
+  ciclo_fim: string;
+  status: 'ativa' | 'pausada' | 'cancelada' | 'inadimplente';
+  status_exibicao: ClubSubscriptionStatus;
+  cancelamento_agendado: boolean;
+  data_cancelamento?: string | null;
+  motivo_cancelamento?: string | null;
+  proximo_plano_id?: string | null;
+  proximo_veiculo_id?: string | null;
+  proximo_plano_nome?: string | null;
+  proximo_veiculo_placa?: string | null;
+  proximo_veiculo_modelo?: string | null;
+  cliente_nome: string;
+  cliente_whatsapp: string;
+  cliente_email?: string | null;
+  cliente_cpf?: string | null;
+  cliente_observacoes?: string | null;
+  veiculo_placa: string;
+  veiculo_modelo: string;
+  veiculo_cor: string;
+  veiculo_porte: ClubVehicleSize;
+  veiculo_foto_url?: string | null;
+  plano_nome: string;
+  plano_lavagens_por_mes: number;
+  plano_tipo_lavagem: ClubWashType;
+  usos_no_ciclo: number;
+  saldo_disponivel: number;
+  ciclo_pago: boolean;
+  liberada_para_uso: boolean;
+  motivo_bloqueio_uso?: string | null;
+  dia_semana_valido_hoje: boolean;
+  proximo_vencimento: string;
+  pagamento_ciclo_atual?: ClubPayment | null;
+  dias_tolerancia: number;
+  usos_recentes?: ClubUsage[];
+  total_usos_historico?: number;
+}
+
+export interface ClubReminder {
+  id: string;
+  tipo: 'RENOVACAO_3_DIAS' | 'PENDENCIA_VENCIMENTO' | 'SALDO_CICLO';
+  titulo: string;
+  assinatura_id: string;
+  cliente_nome: string;
+  cliente_whatsapp: string;
+  veiculo_placa: string;
+  veiculo_modelo: string;
+  plano_nome: string;
+  mensagem: string;
+  whatsapp_url: string;
+}
+
+export interface ClubDashboardResponse {
+  cards: {
+    activeSubscribers: number;
+    totalNonCancelled: number;
+    mrr: number;
+    pendingPaymentsCount: number;
+    pendingPaymentsAmount: number;
+    washesThisMonth: number;
+    inadimplentesCount: number;
+  };
+  upcomingExpirations: any[];
+  inadimplentes: ClubSubscription[];
+  reminders: ClubReminder[];
+}
+
+export interface ClubPaymentsResponse {
+  competencia: string;
+  summary: {
+    totalCount: number;
+    paidCount: number;
+    pendingCount: number;
+    overdueCount: number;
+    totalRecebido: number;
+    totalAReceber: number;
+    totalPendente: number;
+    totalAtrasado: number;
+  };
+  payments: ClubPayment[];
+}
+
+export interface ClubReportsResponse {
+  byPlan: {
+    plano_id: string;
+    plano_nome: string;
+    lavagens_por_mes: number;
+    carro_pequeno: number;
+    suv: number;
+    pickup: number;
+    total: number;
+    receita_mensal: number;
+  }[];
+  bySize: {
+    porte: ClubVehicleSize;
+    label: string;
+    count: number;
+  }[];
+  monthlyEvolution: {
+    competencia: string;
+    label: string;
+    receita_recebida: number;
+    receita_prevista: number;
+    base_ativa: number;
+    cancelamentos: number;
+    churn_percentual: number;
+  }[];
+  unusedWashesSummary: {
+    totalCyclesAnalyzed: number;
+    closedCyclesCount: number;
+    totalContractedWashes: number;
+    totalUnusedWashes: number;
+    closedCyclesUnusedWashes: number;
+    overallUtilizationRate: number;
+  };
+  cyclesList: {
+    pagamento_id: string;
+    assinatura_id: string;
+    cliente_nome: string;
+    veiculo_placa: string;
+    veiculo_modelo: string;
+    plano_nome: string;
+    competencia: string;
+    ciclo_inicio: string;
+    ciclo_fim: string;
+    ciclo_encerrado: boolean;
+    contratadas: number;
+    utilizadas: number;
+    nao_utilizadas: number;
+    taxa_uso_percentual: number;
+  }[];
+}

@@ -24,6 +24,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onClose }) => {
     { label: 'Orçamentos', path: '/orcamentos', icon: 'request_quote', permission: 'ORDERS_CREATE' },
     { label: 'Outros Serviços', path: '/outros-servicos', icon: 'build_circle', permission: 'ORDERS_CREATE' },
     { label: 'Fila de Serviços (Kanban)', path: '/kanban', icon: 'view_kanban', permission: 'KANBAN_MANAGE' },
+    { label: 'Clube Primo Jato', path: '/clube', icon: 'workspace_premium', permission: 'DASHBOARD_VIEW' },
     { label: 'Despesas & Receitas', path: '/financeiro', icon: 'account_balance_wallet', permission: 'FINANCIAL_MANAGE' },
     { label: 'Ponto de Equilíbrio (Metas)', path: '/ponto-equilibrio', icon: 'monitoring', permission: 'FINANCIAL_MANAGE' },
     { label: 'Pendências & Crediário', path: '/pendentes', icon: 'pending_actions', permission: 'ORDERS_CREATE' },
