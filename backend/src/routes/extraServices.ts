@@ -164,8 +164,8 @@ function computeTotals(costValue: number, saleValue: number, laborValue: number,
     const profitValue = saleValue - costValue - laborValue;
     return { totalCharged, profitValue };
   }
-  const totalCharged = costValue + saleValue + laborValue;
-  const profitValue = saleValue + laborValue;
+  const totalCharged = saleValue + laborValue;
+  const profitValue = totalCharged - costValue;
   return { totalCharged, profitValue };
 }
 

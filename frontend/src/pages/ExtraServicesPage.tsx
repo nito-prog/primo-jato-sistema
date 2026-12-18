@@ -75,9 +75,9 @@ function calcItemTotals(it: ExtraServiceItem) {
     const profit = totalCharged - totalCost;
     return { totalCharged, totalCost, profit };
   }
-  const totalCharged = it.costValue + it.saleValue + it.laborValue;
+  const totalCharged = it.saleValue + it.laborValue;
   const totalCost = it.costValue;
-  const profit = it.saleValue + it.laborValue;
+  const profit = totalCharged - totalCost;
   return { totalCharged, totalCost, profit };
 }
 
@@ -1964,6 +1964,11 @@ export const ExtraServicesPage: React.FC = () => {
                           />
                         </div>
                       </div>
+                      <p className="text-[10px] text-outline">
+                        {item.laborType === 'CUSTO'
+                          ? `Cálculo: Venda (${formatCurrency(item.saleValue)}) − Custo (${formatCurrency(item.costValue)}) − M.O. (${formatCurrency(item.laborValue)}) = Lucro ${formatCurrency(itemCalc.profit)}`
+                          : `Cálculo: (Venda ${formatCurrency(item.saleValue)} + M.O. ${formatCurrency(item.laborValue)}) − Custo (${formatCurrency(item.costValue)}) = Lucro ${formatCurrency(itemCalc.profit)}`}
+                      </p>
                     </div>
                   );
                 })}
