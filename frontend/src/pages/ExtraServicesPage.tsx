@@ -69,9 +69,15 @@ function createEmptyItem(category = 'PINTURA_LATARIA'): ExtraServiceItem {
 }
 
 function calcItemTotals(it: ExtraServiceItem) {
-  const totalCharged = it.laborType === 'CUSTO' ? it.saleValue : it.saleValue + it.laborValue;
-  const totalCost = it.laborType === 'CUSTO' ? it.costValue + it.laborValue : it.costValue;
-  const profit = totalCharged - totalCost;
+  if (it.laborType === 'CUSTO') {
+    const totalCharged = it.saleValue;
+    const totalCost = it.costValue + it.laborValue;
+    const profit = totalCharged - totalCost;
+    return { totalCharged, totalCost, profit };
+  }
+  const totalCharged = it.costValue + it.saleValue + it.laborValue;
+  const totalCost = it.costValue;
+  const profit = it.saleValue + it.laborValue;
   return { totalCharged, totalCost, profit };
 }
 
@@ -80,6 +86,7 @@ export const ExtraServicesPage: React.FC = () => {
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState<number>(now.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [showAllTime, setShowAllTime] = useState<boolean>(true);
 
   const [categories, setCategories] = useState<ExtraServiceCategory[]>(DEFAULT_CATEGORIES);
   const [data, setData] = useState<ExtraServicesResponse | null>(null);
@@ -95,6 +102,7 @@ export const ExtraServicesPage: React.FC = () => {
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [formDate, setFormDate] = useState<string>(todayLocalISO());
   const [formCustomerName, setFormCustomerName] = useState<string>('');
   const [formVehiclePlate, setFormVehiclePlate] = useState<string>('');
@@ -168,7 +176,9 @@ export const ExtraServicesPage: React.FC = () => {
       setLoading(true);
       const [res, cats, servicesRes, customersRes, teamRes] = await Promise.all([
         apiRequest<ExtraServicesResponse>(
-          `/extra-services?month=${selectedMonth}&year=${selectedYear}`,
+          showAllTime
+            ? '/extra-services?all=true'
+            : `/extra-services?month=${selectedMonth}&year=${selectedYear}`,
           { forceRefresh: true }
         ),
         apiRequest<ExtraServiceCategory[]>('/extra-services/categories', { forceRefresh: true }).catch(
@@ -193,7 +203,7 @@ export const ExtraServicesPage: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, [selectedMonth, selectedYear]);
+  }, [selectedMonth, selectedYear, showAllTime]);
 
   // Busca dinâmica no servidor para garantir todos os clientes e veículos atualizados
   useEffect(() => {
@@ -221,6 +231,7 @@ export const ExtraServicesPage: React.FC = () => {
   }, [customerSearch, isModalOpen]);
 
   const handlePrevMonth = () => {
+    setShowAllTime(false);
     if (selectedMonth === 1) {
       setSelectedMonth(12);
       setSelectedYear((y) => y - 1);
@@ -230,6 +241,7 @@ export const ExtraServicesPage: React.FC = () => {
   };
 
   const handleNextMonth = () => {
+    setShowAllTime(false);
     if (selectedMonth === 12) {
       setSelectedMonth(1);
       setSelectedYear((y) => y + 1);
@@ -238,8 +250,9 @@ export const ExtraServicesPage: React.FC = () => {
     }
   };
 
-  const openNewModal = () => {
+  const resetModalForm = () => {
     setEditingId(null);
+    setFormError(null);
     setFormDate(todayLocalISO());
     setFormCustomerName('');
     setFormVehiclePlate('');
@@ -264,8 +277,15 @@ export const ExtraServicesPage: React.FC = () => {
     setFormStatus('PAGO');
     setFormPaymentMethod('PIX');
     setFormNotes('');
+    setEsInstallmentsCount(2);
+    setEsIntervalDays(30);
+    setEsFirstPaidNow(false);
     setShowNewTypeInput(false);
     setNewTypeName('');
+  };
+
+  const openNewModal = () => {
+    resetModalForm();
     setIsModalOpen(true);
   };
 
@@ -637,6 +657,7 @@ export const ExtraServicesPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     const filledExtraItems = formItems.filter(
       (it) =>
@@ -647,18 +668,18 @@ export const ExtraServicesPage: React.FC = () => {
     );
 
     if (selectedWashes.length === 0 && filledExtraItems.length === 0) {
-      showToast('error', 'Selecione pelo menos uma lavagem do sistema ou preencha um serviço extra.');
+      const msg = 'Selecione pelo menos uma lavagem do sistema ou preencha um serviço extra.';
+      setFormError(msg);
+      showToast('error', msg);
       return;
     }
 
     for (let i = 0; i < filledExtraItems.length; i++) {
       const it = filledExtraItems[i];
-      if (!it.description.trim()) {
-        showToast('error', `Informe a descrição do Serviço #${i + 1}.`);
-        return;
-      }
       if ((it.saleValue || 0) <= 0 && (it.laborValue || 0) <= 0) {
-        showToast('error', `Informe o valor da venda ou mão de obra do Serviço #${i + 1}.`);
+        const msg = `Informe o valor da venda ou mão de obra do Serviço #${i + 1}.`;
+        setFormError(msg);
+        showToast('error', msg);
         return;
       }
     }
@@ -710,11 +731,14 @@ export const ExtraServicesPage: React.FC = () => {
 
       // 2. Se houver Outros Serviços preenchidos (ou se estiver editando um registro de Outros Serviços), salva em Outros Serviços
       if (filledExtraItems.length > 0 || (editingId && filledExtraItems.length > 0)) {
-        const itemsToSend = filledExtraItems.map((it) => ({
-          ...it,
-          categoryLabel: getCategoryMeta(it.category).label,
-          description: it.description.trim(),
-        }));
+        const itemsToSend = filledExtraItems.map((it) => {
+          const catLabel = getCategoryMeta(it.category).label;
+          return {
+            ...it,
+            categoryLabel: catLabel,
+            description: it.description.trim() || catLabel,
+          };
+        });
 
         const payload = {
           serviceDate: formDate,
@@ -761,10 +785,13 @@ export const ExtraServicesPage: React.FC = () => {
         showToast('success', editingId ? 'Serviço atualizado com sucesso!' : 'Serviços lançados com sucesso!');
       }
 
+      resetModalForm();
       setIsModalOpen(false);
       await loadData();
     } catch (err: any) {
-      showToast('error', err.message || 'Erro ao salvar lançamento.');
+      const msg = err.message || 'Erro ao salvar lançamento.';
+      setFormError(msg);
+      showToast('error', msg);
     } finally {
       setActionLoading(false);
     }
@@ -836,7 +863,7 @@ export const ExtraServicesPage: React.FC = () => {
     <div className="space-y-6 pb-12">
       {feedback && (
         <div
-          className={`fixed top-4 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-lg shadow-xl text-sm font-medium border animate-fade-in ${
+          className={`fixed top-4 right-4 z-[100] flex items-center gap-2 px-4 py-3 rounded-lg shadow-xl text-sm font-medium border animate-fade-in ${
             feedback.type === 'success'
               ? 'bg-surface-container border-color-success text-color-success'
               : 'bg-surface-container border-color-error text-color-error'
@@ -874,7 +901,10 @@ export const ExtraServicesPage: React.FC = () => {
             <div className="flex items-center gap-1.5 px-2">
               <select
                 value={selectedMonth}
-                onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                onChange={(e) => {
+                  setShowAllTime(false);
+                  setSelectedMonth(Number(e.target.value));
+                }}
                 className="bg-transparent text-brand-white font-medium text-xs md:text-sm focus:outline-none cursor-pointer"
               >
                 {MONTH_NAMES.map((name, idx) => (
@@ -885,7 +915,10 @@ export const ExtraServicesPage: React.FC = () => {
               </select>
               <select
                 value={selectedYear}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                onChange={(e) => {
+                  setShowAllTime(false);
+                  setSelectedYear(Number(e.target.value));
+                }}
                 className="bg-transparent text-main-gold font-bold text-xs md:text-sm focus:outline-none cursor-pointer"
               >
                 {[2024, 2025, 2026, 2027].map((y) => (
@@ -906,12 +939,28 @@ export const ExtraServicesPage: React.FC = () => {
           <button
             onClick={() => {
               const d = new Date();
+              setShowAllTime(false);
               setSelectedMonth(d.getMonth() + 1);
               setSelectedYear(d.getFullYear());
             }}
-            className="px-2.5 py-1.5 text-xs font-semibold text-brand-gray hover:text-brand-white bg-surface-container hover:bg-surface-container-high border border-surface-container-highest rounded-lg transition"
+            className={`px-2.5 py-1.5 text-xs font-semibold border rounded-lg transition ${
+              !showAllTime
+                ? 'bg-main-gold/20 text-main-gold border-main-gold/40'
+                : 'text-brand-gray hover:text-brand-white bg-surface-container hover:bg-surface-container-high border-surface-container-highest'
+            }`}
           >
             Mês Atual
+          </button>
+
+          <button
+            onClick={() => setShowAllTime(true)}
+            className={`px-2.5 py-1.5 text-xs font-bold border rounded-lg transition ${
+              showAllTime
+                ? 'bg-main-gold text-deep-black border-main-gold'
+                : 'text-brand-gray hover:text-brand-white bg-surface-container hover:bg-surface-container-high border-surface-container-highest'
+            }`}
+          >
+            Ver Todos
           </button>
 
           <button
@@ -1160,6 +1209,17 @@ export const ExtraServicesPage: React.FC = () => {
                                   <span className="font-semibold text-brand-white">
                                     {sub.description}
                                   </span>
+                                  {(() => {
+                                    const t = calcItemTotals(sub);
+                                    const displayCharged = typeof sub.totalCharged === 'number' ? sub.totalCharged : t.totalCharged;
+                                    const displayCost = sub.laborType === 'CUSTO' ? t.totalCost : sub.costValue;
+                                    return (
+                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-container text-brand-gray border border-surface-container-highest">
+                                        {formatCurrency(displayCharged)}
+                                        {displayCost > 0 ? ` • Custo: ${formatCurrency(displayCost)}` : ''}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                               );
                             })}
@@ -1276,7 +1336,7 @@ export const ExtraServicesPage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {/* Busca / Cadastro de Cliente e Veículo + Data */}
               <div className="p-3.5 rounded-xl bg-surface-container border border-surface-container-highest space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2066,6 +2126,13 @@ export const ExtraServicesPage: React.FC = () => {
                   className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold resize-none"
                 />
               </div>
+
+              {formError && (
+                <div className="p-3 rounded-lg bg-color-error/15 border border-color-error/50 text-color-error text-xs font-semibold flex items-center gap-2">
+                  <span className="material-symbols-outlined text-base shrink-0">error</span>
+                  <span>{formError}</span>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-surface-container-highest">
                 <button

@@ -164,8 +164,8 @@ function computeTotals(costValue: number, saleValue: number, laborValue: number,
     const profitValue = saleValue - costValue - laborValue;
     return { totalCharged, profitValue };
   }
-  const totalCharged = saleValue + laborValue;
-  const profitValue = totalCharged - costValue;
+  const totalCharged = costValue + saleValue + laborValue;
+  const profitValue = saleValue + laborValue;
   return { totalCharged, profitValue };
 }
 
@@ -281,6 +281,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
   try {
     await ensureExtraServicesTable();
     const allCats = await getAllCategories();
+    const allTime = String(req.query.all || '').toLowerCase() === 'true';
     const { startDate, endDate, periodLabel } = getDateRange(req.query as any);
     const { category, status, search } = req.query as {
       category?: string;
@@ -288,13 +289,18 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
       search?: string;
     };
 
-    const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT * FROM "ExtraServiceOrder"
-       WHERE "serviceDate" >= $1 AND "serviceDate" <= $2
-       ORDER BY "serviceDate" DESC, "createdAt" DESC`,
-      startDate,
-      endDate
-    );
+    const rows = allTime
+      ? await prisma.$queryRawUnsafe<any[]>(
+          `SELECT * FROM "ExtraServiceOrder"
+           ORDER BY "serviceDate" DESC, "createdAt" DESC`
+        )
+      : await prisma.$queryRawUnsafe<any[]>(
+          `SELECT * FROM "ExtraServiceOrder"
+           WHERE "serviceDate" >= $1 AND "serviceDate" <= $2
+           ORDER BY "serviceDate" DESC, "createdAt" DESC`,
+          startDate,
+          endDate
+        );
 
     const normalized = rows.map((r) => ({
       ...r,
