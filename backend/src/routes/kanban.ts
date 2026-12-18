@@ -18,7 +18,7 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
   try {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    const orders = await prisma.serviceOrder.findMany({
+    const ordersRaw = await prisma.serviceOrder.findMany({
       where: {
         OR: [
           { status: { in: ['AGUARDANDO', 'EM_AVALIACAO', 'EM_LAVAGEM', 'EM_DETALHAMENTO', 'PRONTO'] } },
@@ -43,6 +43,9 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
         },
       },
     });
+
+    // Carros lançados diretamente no faturamento de empresas (ex: Procisa Claro) não precisam ir para o Kanban
+    const orders = ordersRaw.filter((o) => !(o.notes || '').includes('[FATURADO_DIRETO]'));
 
     const lanes = KANBAN_LANES.map((lane) => ({
       ...lane,

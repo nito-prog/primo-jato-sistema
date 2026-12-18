@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from '../services/api';
 import { CorporateBillingResponse, CorporateCustomerSummary } from '../types';
@@ -51,7 +51,7 @@ export const CorporateBillingPage: React.FC = () => {
   const [monthlyPayNotes, setMonthlyPayNotes] = useState('');
   const [savingMonthlyPay, setSavingMonthlyPay] = useState(false);
 
-  // Wash Log modal (Data, Modelo, Placa)
+  // Wash Log modal (Data, Modelo, Placa e Valor para não-mensalistas)
   const [washTargetCompany, setWashTargetCompany] = useState<CorporateCustomerSummary | null>(null);
   const [washDate, setWashDate] = useState<string>(() => {
     const d = new Date();
@@ -59,9 +59,21 @@ export const CorporateBillingPage: React.FC = () => {
   });
   const [washModel, setWashModel] = useState('');
   const [washPlate, setWashPlate] = useState('');
+  const [washAmount, setWashAmount] = useState<number>(35);
   const [washService, setWashService] = useState('Lavagem');
   const [washNotes, setWashNotes] = useState('');
   const [savingWash, setSavingWash] = useState(false);
+
+  // Lançamento Rápido Inline por Empresa (Manual com botão "+ Adicionar")
+  const todayIsoStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [inlineWashForms, setInlineWashForms] = useState<
+    Record<string, { date: string; plate: string; model: string; amount: number; saving?: boolean }>
+  >({});
+  const plateInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const inFlightKeysRef = useRef<Record<string, boolean>>({});
 
   // Settle modal
   const [settleTarget, setSettleTarget] = useState<{
@@ -109,11 +121,11 @@ export const CorporateBillingPage: React.FC = () => {
         { forceRefresh: true }
       );
       setData(res);
-      // Auto-expand companies with pending orders on initial load
+      // Auto-expand companies with pending orders or monthly fixed contracts on initial load
       if (Object.keys(expandedCompanyIds).length === 0 && res.companies.length > 0) {
         const autoExpand: Record<string, boolean> = {};
         res.companies.forEach((c) => {
-          if (c.pendingCount > 0) autoExpand[c.id] = true;
+          if (c.pendingCount > 0 || c.contract?.isMonthlyFixed) autoExpand[c.id] = true;
         });
         setExpandedCompanyIds(autoExpand);
       }
@@ -262,10 +274,159 @@ export const CorporateBillingPage: React.FC = () => {
     }
   };
 
+  const getDefaultCompanyWashAmount = (company: CorporateCustomerSummary): number => {
+    if (company.contract?.isMonthlyFixed) return 0;
+    const lastWithValue = (company.orders || []).find((o) => o.finalTotal > 0);
+    return lastWithValue ? Number(lastWithValue.finalTotal) : 35;
+  };
+
+  const getInlineForm = (company: CorporateCustomerSummary) =>
+    inlineWashForms[company.id] || {
+      date: todayIsoStr(),
+      plate: '',
+      model: '',
+      amount: getDefaultCompanyWashAmount(company),
+      saving: false,
+    };
+
+  const handleAddInlineWash = async (company: CorporateCustomerSummary) => {
+    const qForm = getInlineForm(company);
+    const cleanPlate = qForm.plate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const cleanModel = qForm.model.trim();
+    const useDate = qForm.date || todayIsoStr();
+    const isFixed = Boolean(company.contract?.isMonthlyFixed);
+    const useAmount = isFixed ? 0 : Number(qForm.amount || 0);
+
+    if (cleanPlate.length < 4 || cleanModel.length < 2) {
+      showToast('Preencha a Placa e o Modelo do carro antes de adicionar.', 'error');
+      return;
+    }
+
+    if (!isFixed && useAmount <= 0) {
+      showToast('Informe o valor da lavagem para entrar no faturado.', 'error');
+      return;
+    }
+
+    const lockKey = `${company.id}:${cleanPlate}:${useDate}`;
+    if (inFlightKeysRef.current[lockKey]) return;
+    inFlightKeysRef.current[lockKey] = true;
+
+    try {
+      setInlineWashForms((prev) => ({
+        ...prev,
+        [company.id]: { ...qForm, saving: true },
+      }));
+
+      await apiRequest(`/billing/corporate/${company.id}/washes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          washDate: useDate,
+          vehicleModel: cleanModel,
+          vehiclePlate: cleanPlate,
+          amount: useAmount,
+          serviceDescription: isFixed ? 'Lavagem (Incluso na Mensalidade)' : 'Lavagem Corporativa',
+          notes: null,
+        }),
+      });
+
+      showToast(
+        isFixed
+          ? `✓ ${cleanPlate} (${cleanModel}) adicionado!`
+          : `✓ ${cleanPlate} (${cleanModel}) adicionado no faturado (${formatCurrency(useAmount)})!`
+      );
+      setInlineWashForms((prev) => ({
+        ...prev,
+        [company.id]: {
+          date: useDate,
+          plate: '',
+          model: '',
+          amount: isFixed ? 0 : useAmount,
+          saving: false,
+        },
+      }));
+      await fetchCorporateBilling();
+      setTimeout(() => {
+        plateInputRefs.current[company.id]?.focus();
+      }, 60);
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao adicionar carro lavado.', 'error');
+      setInlineWashForms((prev) => ({
+        ...prev,
+        [company.id]: { ...getInlineForm(company), saving: false },
+      }));
+    } finally {
+      setTimeout(() => {
+        delete inFlightKeysRef.current[lockKey];
+      }, 600);
+    }
+  };
+
+  const handleInlinePlateChange = async (
+    company: CorporateCustomerSummary,
+    nextPlateRaw: string
+  ) => {
+    const upper = nextPlateRaw.toUpperCase();
+    const clean = upper.replace(/[^A-Z0-9]/g, '');
+    const current = getInlineForm(company);
+
+    // Apenas autopreenche o Modelo se a placa já for conhecida (sem salvar automaticamente!)
+    let matchedModel = current.model;
+    if (clean.length === 7) {
+      const fleetVeh = (company.vehicles || []).find(
+        (v) => v.plate.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === clean
+      );
+      const prevWash = (company.washLogs || []).find(
+        (w) => w.vehiclePlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase() === clean
+      );
+      if (fleetVeh) {
+        matchedModel = `${fleetVeh.brand} ${fleetVeh.model}`.replace(/^FROTA\s+/i, '').trim();
+      } else if (prevWash) {
+        matchedModel = prevWash.vehicleModel;
+      }
+    }
+
+    setInlineWashForms((prev) => ({
+      ...prev,
+      [company.id]: { ...current, plate: upper, model: matchedModel },
+    }));
+
+    if (clean.length === 7 && !matchedModel.trim()) {
+      try {
+        const check = await apiRequest<any>(`/vehicles/check-plate/${clean}`);
+        if (check?.exists && check?.vehicle) {
+          const sysModel = `${check.vehicle.brand || ''} ${check.vehicle.model || ''}`
+            .replace(/^FROTA\s+/i, '')
+            .trim();
+          if (sysModel.length >= 2) {
+            setInlineWashForms((prev) => ({
+              ...prev,
+              [company.id]: { ...getInlineForm(company), plate: upper, model: sysModel },
+            }));
+          }
+        }
+      } catch {
+        // Placa nova: usuário digita o modelo e clica em Adicionar
+      }
+    }
+  };
+
+  const handleInlineModelChange = (company: CorporateCustomerSummary, nextModel: string) => {
+    const current = getInlineForm(company);
+    setInlineWashForms((prev) => ({
+      ...prev,
+      [company.id]: { ...current, model: nextModel },
+    }));
+  };
+
   const handleSaveWashLog = async (keepOpen: boolean) => {
     if (!washTargetCompany) return;
     if (!washDate || !washModel.trim() || !washPlate.trim()) {
       showToast('Preencha Data, Modelo e Placa do carro lavado.', 'error');
+      return;
+    }
+    const isFixed = Boolean(washTargetCompany.contract?.isMonthlyFixed);
+    if (!isFixed && Number(washAmount || 0) <= 0) {
+      showToast('Informe o valor da lavagem para entrar no faturado.', 'error');
       return;
     }
     try {
@@ -276,11 +437,16 @@ export const CorporateBillingPage: React.FC = () => {
           washDate,
           vehicleModel: washModel.trim(),
           vehiclePlate: washPlate.trim().toUpperCase(),
+          amount: isFixed ? 0 : Number(washAmount || 0),
           serviceDescription: washService.trim() || 'Lavagem',
           notes: washNotes.trim() || null,
         }),
       });
-      showToast(`Lavagem de ${washPlate.trim().toUpperCase()} (${washModel.trim()}) registrada!`);
+      showToast(
+        isFixed
+          ? `Lavagem de ${washPlate.trim().toUpperCase()} (${washModel.trim()}) adicionada!`
+          : `Lavagem de ${washPlate.trim().toUpperCase()} (${washModel.trim()}) lançada no faturado (${formatCurrency(Number(washAmount || 0))})!`
+      );
       setWashModel('');
       setWashPlate('');
       setWashNotes('');
@@ -671,10 +837,11 @@ export const CorporateBillingPage: React.FC = () => {
                           setWashTargetCompany(company);
                           setWashModel('');
                           setWashPlate('');
+                          setWashAmount(getDefaultCompanyWashAmount(company));
                           setWashNotes('');
                         }}
                         className="px-3 py-1.5 bg-main-gold/15 hover:bg-main-gold hover:text-deep-black text-main-gold text-[11px] font-bold rounded-lg border border-main-gold/40 flex items-center gap-1 transition"
-                        title="Registrar carro lavado (Data, Modelo e Placa)"
+                        title="Adicionar carro lavado"
                       >
                         <span className="material-symbols-outlined text-sm">local_car_wash</span>
                         <span>+ Lavagem</span>
@@ -701,16 +868,18 @@ export const CorporateBillingPage: React.FC = () => {
                         <span>+ Carro</span>
                       </button>
 
-                      <button
-                        onClick={() =>
-                          navigate(`/nova-os?customerId=${company.id}&paymentMethod=FATURADO`)
-                        }
-                        className="px-3 py-1.5 bg-surface-container hover:bg-main-gold hover:text-deep-black text-main-gold text-[11px] font-bold rounded-lg border border-main-gold/30 flex items-center gap-1 transition"
-                        title="Lançar nova O.S. faturada para esta empresa"
-                      >
-                        <span className="material-symbols-outlined text-sm">add</span>
-                        <span>Nova O.S.</span>
-                      </button>
+                      {!company.contract?.isMonthlyFixed && (
+                        <button
+                          onClick={() =>
+                            navigate(`/nova-os?customerId=${company.id}&paymentMethod=FATURADO`)
+                          }
+                          className="px-3 py-1.5 bg-surface-container hover:bg-main-gold hover:text-deep-black text-main-gold text-[11px] font-bold rounded-lg border border-main-gold/30 flex items-center gap-1 transition"
+                          title="Lançar nova O.S. faturada para esta empresa"
+                        >
+                          <span className="material-symbols-outlined text-sm">add</span>
+                          <span>Nova O.S.</span>
+                        </button>
+                      )}
 
                       <button
                         onClick={() => {
@@ -793,38 +962,158 @@ export const CorporateBillingPage: React.FC = () => {
                           </p>
                         </div>
 
-                        {company.monthlyInvoice.status !== 'PAGO' && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
-                            onClick={() => setMonthlyPayTarget(company)}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow flex items-center gap-1.5 transition"
+                            onClick={() => handleOpenContractModal(company)}
+                            className="px-3 py-1.5 bg-surface-container hover:bg-main-gold hover:text-deep-black text-main-gold border border-main-gold/40 text-xs font-bold rounded-lg flex items-center gap-1.5 transition"
+                            title="Aumentar ou alterar o valor único mensal acordado"
                           >
-                            <span className="material-symbols-outlined text-sm">payments</span>
-                            <span>Quitar Mensalidade ({formatCurrency(company.monthlyInvoice.amount)})</span>
+                            <span className="material-symbols-outlined text-sm">edit</span>
+                            <span>Alterar Valor Mensal</span>
                           </button>
-                        )}
+
+                          {company.monthlyInvoice.status !== 'PAGO' && (
+                            <button
+                              onClick={() => setMonthlyPayTarget(company)}
+                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow flex items-center gap-1.5 transition"
+                            >
+                              <span className="material-symbols-outlined text-sm">payments</span>
+                              <span>Quitar Mensalidade ({formatCurrency(company.monthlyInvoice.amount)})</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
 
-                    {/* Carros Lavados Registrados (Data, Modelo, Placa) */}
-                    <div className="bg-surface-container-low border border-surface-container-highest rounded-xl p-3 space-y-2">
+                    {/* Carros Lavados Registrados (Lançamento com Botão Adicionar) */}
+                    <div className="bg-surface-container-low border border-surface-container-highest rounded-xl p-3.5 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase text-main-gold tracking-wider flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-sm">local_car_wash</span>
-                          <span>Carros Lavados Registrados ({company.washLogs?.length || 0})</span>
-                        </span>
+                        <div>
+                          <span className="text-[11px] font-bold uppercase text-main-gold tracking-wider flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-sm">local_car_wash</span>
+                            <span>Carros Lavados Registrados ({company.washLogs?.length || 0})</span>
+                          </span>
+                          <p className="text-[10px] text-brand-gray mt-0.5">
+                            {company.contract?.isMonthlyFixed
+                              ? 'Sem valor por lavagem (incluso no preço fixo mensal). Preencha Placa e Modelo e clique em Adicionar.'
+                              : 'Preencha Placa, Modelo e Valor e clique em Adicionar — entra direto no Faturado (sem ir para o Kanban).'}
+                          </p>
+                        </div>
                         <button
                           onClick={() => {
                             setWashTargetCompany(company);
                             setWashModel('');
                             setWashPlate('');
+                            setWashAmount(getDefaultCompanyWashAmount(company));
                             setWashNotes('');
                           }}
                           className="text-[11px] font-bold text-main-gold hover:text-bright-gold flex items-center gap-1"
                         >
-                          <span className="material-symbols-outlined text-sm">add_circle</span>
-                          <span>Registrar Carro Lavado</span>
+                          <span className="material-symbols-outlined text-sm">open_in_full</span>
+                          <span>Abrir Janela Completa</span>
                         </button>
                       </div>
+
+                      {/* Barra de Lançamento Manual com Botão "+ Adicionar" */}
+                      {(() => {
+                        const qForm = getInlineForm(company);
+                        const isFixed = Boolean(company.contract?.isMonthlyFixed);
+                        const cleanP = qForm.plate.replace(/[^A-Za-z0-9]/g, '');
+                        return (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleAddInlineWash(company);
+                            }}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-2.5 rounded-xl bg-graphite-black border border-main-gold/30 items-center"
+                          >
+                            <div className={isFixed ? 'sm:col-span-3' : 'sm:col-span-2'}>
+                              <label className="block text-[9px] uppercase font-bold text-outline mb-0.5">
+                                Data
+                              </label>
+                              <input
+                                type="date"
+                                value={qForm.date}
+                                onChange={(e) =>
+                                  setInlineWashForms((prev) => ({
+                                    ...prev,
+                                    [company.id]: { ...qForm, date: e.target.value },
+                                  }))
+                                }
+                                className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-2 py-1.5 text-xs text-brand-white font-mono focus:border-main-gold outline-none"
+                              />
+                            </div>
+
+                            <div className={isFixed ? 'sm:col-span-3' : 'sm:col-span-2'}>
+                              <label className="block text-[9px] uppercase font-bold text-main-gold mb-0.5">
+                                Placa *
+                              </label>
+                              <input
+                                ref={(el) => {
+                                  plateInputRefs.current[company.id] = el;
+                                }}
+                                type="text"
+                                maxLength={8}
+                                placeholder="Ex: PCE8J11"
+                                value={qForm.plate}
+                                onChange={(e) => handleInlinePlateChange(company, e.target.value)}
+                                className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-2.5 py-1.5 text-xs text-main-gold font-mono font-bold uppercase focus:border-main-gold outline-none"
+                              />
+                            </div>
+
+                            <div className={isFixed ? 'sm:col-span-4' : 'sm:col-span-4'}>
+                              <label className="block text-[9px] uppercase font-bold text-main-gold mb-0.5">
+                                Modelo do Carro *
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Ex: HYUNDAI HB20"
+                                value={qForm.model}
+                                onChange={(e) => handleInlineModelChange(company, e.target.value)}
+                                className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-2.5 py-1.5 text-xs text-brand-white uppercase focus:border-main-gold outline-none"
+                              />
+                            </div>
+
+                            {!isFixed && (
+                              <div className="sm:col-span-2">
+                                <label className="block text-[9px] uppercase font-bold text-main-gold mb-0.5">
+                                  Valor (R$) *
+                                </label>
+                                <CurrencyInput
+                                  value={qForm.amount}
+                                  onChange={(val) =>
+                                    setInlineWashForms((prev) => ({
+                                      ...prev,
+                                      [company.id]: { ...qForm, amount: val },
+                                    }))
+                                  }
+                                  prefix="R$"
+                                  className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-2 py-1.5 text-right font-mono font-bold text-main-gold text-xs focus:border-main-gold outline-none"
+                                />
+                              </div>
+                            )}
+
+                            <div className="sm:col-span-2 flex items-end h-full pt-3 sm:pt-4">
+                              <button
+                                type="submit"
+                                disabled={
+                                  qForm.saving ||
+                                  cleanP.length < 4 ||
+                                  qForm.model.trim().length < 2 ||
+                                  (!isFixed && Number(qForm.amount || 0) <= 0)
+                                }
+                                className="w-full py-1.5 px-2.5 rounded-lg bg-main-gold hover:bg-bright-gold text-deep-black font-bold text-[11px] flex items-center justify-center gap-1 transition disabled:opacity-40"
+                                title="Adicionar carro lavado"
+                              >
+                                <span className="material-symbols-outlined text-sm">
+                                  {qForm.saving ? 'sync' : 'add_circle'}
+                                </span>
+                                <span>{qForm.saving ? 'Salvando...' : 'Adicionar'}</span>
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      })()}
 
                       {company.washLogs && company.washLogs.length > 0 ? (
                         <div className="overflow-x-auto max-h-56 overflow-y-auto">
@@ -886,17 +1175,24 @@ export const CorporateBillingPage: React.FC = () => {
                           company.vehicles.map((v) => (
                             <button
                               key={v.id}
-                              onClick={() =>
-                                navigate(
-                                  `/nova-os?customerId=${company.id}&vehicleId=${v.id}&paymentMethod=FATURADO`
-                                )
-                              }
+                              onClick={() => {
+                                const qForm = getInlineForm(company);
+                                setInlineWashForms((prev) => ({
+                                  ...prev,
+                                  [company.id]: {
+                                    ...qForm,
+                                    plate: v.plate,
+                                    model: `${v.brand} ${v.model}`.replace(/^FROTA\s+/i, '').trim(),
+                                  },
+                                }));
+                                plateInputRefs.current[company.id]?.focus();
+                              }}
                               className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-main-gold/15 border border-surface-container-highest hover:border-main-gold/50 text-[11px] flex items-center gap-1.5 transition"
-                              title="Clique para abrir Nova O.S. Faturada com este veículo"
+                              title="Clique para preencher Placa e Modelo acima e depois clique em Adicionar"
                             >
                               <span className="font-mono font-bold text-main-gold">{v.plate}</span>
                               <span className="text-brand-gray">
-                                {v.brand} {v.model}
+                                {`${v.brand} ${v.model}`.replace(/^FROTA\s+/i, '').trim()}
                               </span>
                             </button>
                           ))
@@ -937,6 +1233,9 @@ export const CorporateBillingPage: React.FC = () => {
                       </div>
                     )}
 
+                    {/* Tabela de Ordens de Serviço Faturadas (Oculta para Mensalistas sem cobrança extra por O.S.) */}
+                    {(!company.contract?.isMonthlyFixed ||
+                      company.orders.some((o) => o.finalTotal > 0)) && (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead className="border-b border-surface-container-highest text-outline font-semibold uppercase text-[10px]">
@@ -1074,6 +1373,7 @@ export const CorporateBillingPage: React.FC = () => {
                         </tbody>
                       </table>
                     </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1745,10 +2045,12 @@ export const CorporateBillingPage: React.FC = () => {
                         key={v.id}
                         type="button"
                         onClick={() => {
+                          const mdl = `${v.brand} ${v.model}`.replace(/^FROTA\s+/i, '').trim();
                           setWashPlate(v.plate);
-                          setWashModel(`${v.brand} ${v.model}`.trim());
+                          setWashModel(mdl);
                         }}
                         className="px-2 py-1 rounded bg-surface-container hover:bg-main-gold/20 border border-surface-container-highest hover:border-main-gold/50 text-[11px] flex items-center gap-1 transition"
+                        title="Clique para preencher placa e modelo"
                       >
                         <span className="font-mono font-bold text-main-gold">{v.plate}</span>
                         <span className="text-brand-gray">{v.model}</span>
@@ -1813,6 +2115,20 @@ export const CorporateBillingPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {!washTargetCompany.contract?.isMonthlyFixed && (
+                <div>
+                  <label className="block font-semibold text-brand-white mb-1">
+                    Valor para Faturar (R$) <span className="text-main-gold">*</span>
+                  </label>
+                  <CurrencyInput
+                    value={washAmount}
+                    onChange={(val) => setWashAmount(val)}
+                    prefix="R$"
+                    className="w-full bg-surface-container border border-surface-container-highest rounded-lg px-3 py-2 text-right font-mono font-bold text-main-gold outline-none"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-brand-white mb-1">

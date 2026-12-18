@@ -75,6 +75,25 @@ export const ClubPage: React.FC = () => {
   // Modal de Detalhe do Assinante
   const [detailSubId, setDetailSubId] = useState<string | null>(null);
 
+  // Modal de Edição de Assinante
+  const [editingSub, setEditingSub] = useState<ClubSubscription | null>(null);
+  const [editCliNome, setEditCliNome] = useState<string>('');
+  const [editCliWhatsapp, setEditCliWhatsapp] = useState<string>('');
+  const [editCliEmail, setEditCliEmail] = useState<string>('');
+  const [editCliCpf, setEditCliCpf] = useState<string>('');
+  const [editCliObs, setEditCliObs] = useState<string>('');
+  const [editVehPlaca, setEditVehPlaca] = useState<string>('');
+  const [editVehModelo, setEditVehModelo] = useState<string>('');
+  const [editVehCor, setEditVehCor] = useState<string>('');
+  const [editVehPorte, setEditVehPorte] = useState<ClubVehicleSize>('carro_pequeno');
+  const [editPlanoId, setEditPlanoId] = useState<string>('');
+  const [editValorMensal, setEditValorMensal] = useState<number>(0);
+  const [editDiaVencimento, setEditDiaVencimento] = useState<number>(10);
+  const [editStatus, setEditStatus] = useState<'ativa' | 'pausada' | 'cancelada' | 'inadimplente'>(
+    'ativa'
+  );
+  const [editCancelAgendado, setEditCancelAgendado] = useState<boolean>(false);
+
   // Filtros da Aba Assinantes
   const [subSearch, setSubSearch] = useState<string>('');
   const [subStatusFilter, setSubStatusFilter] = useState<string>('todos');
@@ -316,6 +335,87 @@ export const ClubPage: React.FC = () => {
       } else {
         showToast('error', msg || 'Não foi possível registrar a lavagem.');
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Abrir modal de edição preenchido
+  const openEditSubscriberModal = (sub: ClubSubscription) => {
+    setDetailSubId(null);
+    setEditingSub(sub);
+    setEditCliNome(sub.cliente_nome || '');
+    setEditCliWhatsapp(sub.cliente_whatsapp || '');
+    setEditCliEmail(sub.cliente_email || '');
+    setEditCliCpf(sub.cliente_cpf || '');
+    setEditCliObs(sub.cliente_observacoes || '');
+    setEditVehPlaca(sub.veiculo_placa || '');
+    setEditVehModelo(sub.veiculo_modelo || '');
+    setEditVehCor(sub.veiculo_cor || '');
+    setEditVehPorte(sub.veiculo_porte || 'carro_pequeno');
+    setEditPlanoId(sub.plano_id || '');
+    setEditValorMensal(Number(sub.valor_mensal || 0));
+    setEditDiaVencimento(Number(sub.dia_vencimento || 10));
+    setEditStatus(sub.status || 'ativa');
+    setEditCancelAgendado(Boolean(sub.cancelamento_agendado));
+  };
+
+  const handleSaveEditSubscriber = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSub) return;
+    try {
+      setSaving(true);
+      await apiRequest(`/club/subscriptions/${editingSub.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          cliente: {
+            nome: editCliNome.trim(),
+            whatsapp: editCliWhatsapp.trim(),
+            email: editCliEmail.trim() || null,
+            cpf: editCliCpf.trim() || null,
+            observacoes: editCliObs.trim() || null,
+          },
+          veiculo: {
+            placa: editVehPlaca.trim().toUpperCase(),
+            modelo: editVehModelo.trim(),
+            cor: editVehCor.trim(),
+            porte: editVehPorte,
+          },
+          plano_id: editPlanoId,
+          valor_mensal: editValorMensal,
+          dia_vencimento: editDiaVencimento,
+          status: editStatus,
+          cancelamento_agendado: editCancelAgendado,
+        }),
+      });
+      showToast('success', `Assinante ${editCliNome.trim()} atualizado com sucesso!`);
+      setEditingSub(null);
+      await fetchCoreClubData();
+      if (activeTab === 'finance') await fetchFinance();
+    } catch (err: any) {
+      showToast('error', err.message || 'Erro ao salvar alterações do assinante.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteSubscriber = async (sub: ClubSubscription) => {
+    const confirmed = window.confirm(
+      `Tem certeza que deseja EXCLUIR permanentemente o assinante "${sub.cliente_nome}" (veículo ${sub.veiculo_modelo} - placa ${sub.veiculo_placa})?\n\nEssa ação removerá a assinatura, o histórico de lavagens e os pagamentos do clube.`
+    );
+    if (!confirmed) return;
+    try {
+      setSaving(true);
+      await apiRequest(`/club/subscriptions/${sub.id}`, {
+        method: 'DELETE',
+      });
+      showToast('success', `Assinante ${sub.cliente_nome} excluído com sucesso!`);
+      if (detailSubId === sub.id) setDetailSubId(null);
+      if (washSelectedSub?.id === sub.id) setWashSelectedSub(null);
+      await fetchCoreClubData();
+      if (activeTab === 'finance') await fetchFinance();
+    } catch (err: any) {
+      showToast('error', err.message || 'Erro ao excluir assinante.');
     } finally {
       setSaving(false);
     }
@@ -1437,7 +1537,7 @@ export const ClubPage: React.FC = () => {
                                       type="button"
                                       disabled={saving}
                                       onClick={() => handleCancelFromList(s)}
-                                      className="p-1 rounded text-brand-gray hover:text-color-error"
+                                      className="p-1 rounded text-brand-gray hover:text-amber-400"
                                       title="Cancelar assinatura"
                                     >
                                       <span className="material-symbols-outlined text-base leading-none">
@@ -1447,6 +1547,28 @@ export const ClubPage: React.FC = () => {
                                   )}
                                 </>
                               )}
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => openEditSubscriberModal(s)}
+                                className="p-1 rounded text-brand-gray hover:text-main-gold"
+                                title="Editar assinante"
+                              >
+                                <span className="material-symbols-outlined text-base leading-none">
+                                  edit
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleDeleteSubscriber(s)}
+                                className="p-1 rounded text-brand-gray hover:text-color-error"
+                                title="Excluir assinante"
+                              >
+                                <span className="material-symbols-outlined text-base leading-none">
+                                  delete
+                                </span>
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -2606,6 +2728,252 @@ export const ClubPage: React.FC = () => {
         </div>
       )}
 
+      {/* Modal de Edição Completa do Assinante */}
+      {editingSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto">
+          <form
+            onSubmit={handleSaveEditSubscriber}
+            className="bg-graphite-black border border-main-gold/50 rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl my-auto text-xs"
+          >
+            <div className="px-5 py-4 bg-surface-container-high border-b border-surface-container-highest flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-main-gold">edit</span>
+                <div>
+                  <h3 className="font-headline font-bold text-sm sm:text-base text-brand-white">
+                    Editar Assinante — {editingSub.cliente_nome}
+                  </h3>
+                  <p className="text-[11px] text-brand-gray">
+                    Atualize dados do cliente, veículo, plano, valor mensal ou status.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSub(null)}
+                className="p-1 rounded text-brand-gray hover:text-brand-white"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Dados do Cliente */}
+              <div className="space-y-2.5">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-main-gold">
+                  Dados do Cliente
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Nome *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editCliNome}
+                      onChange={(e) => setEditCliNome(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">
+                      WhatsApp (com DDD) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editCliWhatsapp}
+                      onChange={(e) => setEditCliWhatsapp(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">CPF</label>
+                    <input
+                      type="text"
+                      value={editCliCpf}
+                      onChange={(e) => setEditCliCpf(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">E-mail</label>
+                    <input
+                      type="email"
+                      value={editCliEmail}
+                      onChange={(e) => setEditCliEmail(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-outline font-semibold mb-1">Observações</label>
+                    <input
+                      type="text"
+                      value={editCliObs}
+                      onChange={(e) => setEditCliObs(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Dados do Veículo */}
+              <div className="space-y-2.5 pt-3 border-t border-surface-container-highest">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-main-gold">
+                  Dados do Veículo
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Placa *</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={8}
+                      value={editVehPlaca}
+                      onChange={(e) => setEditVehPlaca(e.target.value.toUpperCase())}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 font-mono uppercase font-bold text-main-gold focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Modelo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editVehModelo}
+                      onChange={(e) => setEditVehModelo(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Cor</label>
+                    <input
+                      type="text"
+                      value={editVehCor}
+                      onChange={(e) => setEditVehCor(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Porte *</label>
+                    <select
+                      value={editVehPorte}
+                      onChange={(e) => {
+                        const nextPorte = e.target.value as ClubVehicleSize;
+                        setEditVehPorte(nextPorte);
+                        const pl = plans.find((p) => p.id === editPlanoId);
+                        if (pl) setEditValorMensal(getPlanPrice(pl, nextPorte));
+                      }}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    >
+                      <option value="carro_pequeno">Carro Pequeno</option>
+                      <option value="suv">SUV / Carro Grande</option>
+                      <option value="pickup">Pick-up</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Dados da Assinatura */}
+              <div className="space-y-2.5 pt-3 border-t border-surface-container-highest">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-main-gold">
+                  Plano, Valor & Status
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Plano *</label>
+                    <select
+                      value={editPlanoId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setEditPlanoId(nextId);
+                        const pl = plans.find((p) => p.id === nextId);
+                        if (pl) setEditValorMensal(getPlanPrice(pl, editVehPorte));
+                      }}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    >
+                      {plans.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome} ({p.lavagens_por_mes}/mês)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">
+                      Valor Mensal (R$) *
+                    </label>
+                    <CurrencyInput
+                      value={editValorMensal}
+                      onChange={setEditValorMensal}
+                      prefix="R$"
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 font-mono font-bold text-main-gold text-right focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">
+                      Dia Vencimento (1-28)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={28}
+                      value={editDiaVencimento}
+                      onChange={(e) =>
+                        setEditDiaVencimento(Math.min(28, Math.max(1, Number(e.target.value) || 1)))
+                      }
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 font-mono text-brand-white focus:outline-none focus:border-main-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-outline font-semibold mb-1">Status</label>
+                    <select
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value as any)}
+                      className="w-full bg-surface-container-lowest border border-surface-container-highest rounded-lg px-3 py-2 text-brand-white focus:outline-none focus:border-main-gold"
+                    >
+                      <option value="ativa">Ativa</option>
+                      <option value="pausada">Pausada</option>
+                      <option value="inadimplente">Inadimplente</option>
+                      <option value="cancelada">Cancelada</option>
+                    </select>
+                  </div>
+                </div>
+
+                {editCancelAgendado && (
+                  <label className="flex items-center gap-2 pt-1 text-amber-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editCancelAgendado}
+                      onChange={(e) => setEditCancelAgendado(e.target.checked)}
+                      className="rounded text-main-gold"
+                    />
+                    <span>
+                      Cancelamento agendado para o fim do ciclo atual (desmarque para manter
+                      renovando normalmente)
+                    </span>
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-surface-container-high border-t border-surface-container-highest flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSub(null)}
+                className="px-4 py-2 rounded-lg bg-surface-container text-brand-gray font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 rounded-lg bg-main-gold hover:bg-bright-gold text-deep-black font-bold uppercase"
+              >
+                {saving ? 'Salvando...' : 'Salvar Alterações'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Modal de Detalhe Completo do Assinante */}
       <ClubSubscriberDetailModal
         subscriptionId={detailSubId}
@@ -2613,6 +2981,8 @@ export const ClubPage: React.FC = () => {
         onClose={() => setDetailSubId(null)}
         onUpdated={fetchCoreClubData}
         onRequestWash={jumpToWashCounter}
+        onRequestEdit={openEditSubscriberModal}
+        onRequestDelete={handleDeleteSubscriber}
         showToast={showToast}
       />
     </div>

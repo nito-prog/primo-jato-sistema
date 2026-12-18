@@ -99,6 +99,7 @@ export const NewOrderPage: React.FC = () => {
   const [createdOrderIds, setCreatedOrderIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [monthlyFixedContracts, setMonthlyFixedContracts] = useState<Record<string, number>>({});
 
   useEffect(() => {
     Promise.all([
@@ -106,11 +107,21 @@ export const NewOrderPage: React.FC = () => {
       apiRequest<ServiceCategory[]>('/services/categories'),
       apiRequest<{ data: Customer[] }>('/customers?limit=200', { forceRefresh: true }),
       apiRequest<any[]>('/team/options'),
-    ]).then(([sData, catData, cData, tData]) => {
+      apiRequest<any>('/billing/corporate').catch(() => null),
+    ]).then(([sData, catData, cData, tData, corpData]) => {
       setServices(sData);
       setCategories(catData);
       setCustomers(cData.data);
       setEmployees(tData);
+      if (corpData?.companies) {
+        const fixedMap: Record<string, number> = {};
+        for (const comp of corpData.companies) {
+          if (comp.contract?.isMonthlyFixed && comp.contract.monthlyFee > 0) {
+            fixedMap[comp.id] = comp.contract.monthlyFee;
+          }
+        }
+        setMonthlyFixedContracts(fixedMap);
+      }
 
       const qCustId = searchParams.get('customerId');
       const qVehId = searchParams.get('vehicleId');
@@ -1726,19 +1737,27 @@ export const NewOrderPage: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-surface-container-highest space-y-2">
-              {hasPriceOverride && (
-                <div>
-                  <label className="text-[10px] font-bold text-color-warning uppercase tracking-wider block mb-1">
-                    Justificativa da Alteração / Desconto *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Motivo do desconto/ajuste (Obrigatório)"
-                    value={discountJustification}
-                    onChange={(e) => setDiscountJustification(e.target.value)}
-                    className="w-full bg-surface-container-lowest border border-color-warning/50 rounded px-2 py-1 text-xs text-brand-white"
-                  />
+              {selectedCustomerId && monthlyFixedContracts[selectedCustomerId] ? (
+                <div className="p-2.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-[11px] text-emerald-300">
+                  <strong>Cliente Mensalista Fixo ({formatCurrency(monthlyFixedContracts[selectedCustomerId])}/mês):</strong>{' '}
+                  Não precisa cobrar valor avulso! Esta lavagem entrará automaticamente como{' '}
+                  <strong>R$ 0,00 (Inclusa na Mensalidade)</strong> e ficará registrada nos carros lavados dele.
                 </div>
+              ) : (
+                hasPriceOverride && (
+                  <div>
+                    <label className="text-[10px] font-bold text-color-warning uppercase tracking-wider block mb-1">
+                      Justificativa da Alteração / Desconto *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Motivo do desconto/ajuste (Obrigatório)"
+                      value={discountJustification}
+                      onChange={(e) => setDiscountJustification(e.target.value)}
+                      className="w-full bg-surface-container-lowest border border-color-warning/50 rounded px-2 py-1 text-xs text-brand-white"
+                    />
+                  </div>
+                )
               )}
 
               <div className="pt-2 flex justify-between items-baseline font-headline font-black text-base text-brand-white">
@@ -1746,7 +1765,9 @@ export const NewOrderPage: React.FC = () => {
                   TOTAL FINAL{vehicleDrafts.length > 1 ? ` (${vehicleDrafts.length} VEÍCULOS)` : ''}:
                 </span>
                 <span className="text-xl text-bright-gold font-mono">
-                  {formatCurrency(grandFinalTotal)}
+                  {selectedCustomerId && monthlyFixedContracts[selectedCustomerId]
+                    ? formatCurrency(0)
+                    : formatCurrency(grandFinalTotal)}
                 </span>
               </div>
             </div>

@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
-import { generateUniqueCustomerCode } from '../utils/codeGenerator';
+import { generateUniqueCustomerCode, generateUniqueOrderNumber, generateUniqueVehicleCode } from '../utils/codeGenerator';
 
 const router = Router();
 
@@ -196,8 +196,16 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
               }
             : null;
 
-        const ordersPendingTotal = pendingOrders.reduce((sum, o) => sum + o.finalTotal, 0);
-        const ordersPaidTotal = paidOrders.reduce((sum, o) => sum + o.finalTotal, 0);
+        const isFixedMonthly = Boolean(contract?.isMonthlyFixed && contract.monthlyFee > 0);
+
+        // Para clientes de valor único mensal (Mensalistas), as lavagens não geram cobrança avulsa por carro
+        const effectivePendingOrders = isFixedMonthly ? [] : pendingOrders;
+        const ordersPendingTotal = isFixedMonthly
+          ? 0
+          : effectivePendingOrders.reduce((sum, o) => sum + o.finalTotal, 0);
+        const ordersPaidTotal = isFixedMonthly
+          ? 0
+          : paidOrders.reduce((sum, o) => sum + o.finalTotal, 0);
 
         const monthlyPending =
           monthlyInvoice && monthlyInvoice.status !== 'PAGO' ? monthlyInvoice.amount : 0;
@@ -225,8 +233,8 @@ router.get('/corporate', authMiddleware, async (req: AuthenticatedRequest, res: 
           totalPending,
           totalPaid,
           totalBilled,
-          pendingCount: pendingOrders.length + (monthlyPending > 0 ? 1 : 0),
-          paidCount: paidOrders.length + (monthlyPaid > 0 ? 1 : 0),
+          pendingCount: effectivePendingOrders.length + (monthlyPending > 0 ? 1 : 0),
+          paidCount: (isFixedMonthly ? 0 : paidOrders.length) + (monthlyPaid > 0 ? 1 : 0),
           ordersCount: orders.length,
           orders,
           contract,
@@ -402,6 +410,18 @@ router.put('/corporate/:customerId/contract', authMiddleware, async (req: Authen
       );
     }
 
+    // Se existir fatura mensal ainda PENDENTE, atualiza o valor dela para refletir o reajuste imediatamente
+    if (data.isMonthlyFixed && data.monthlyFee >= 0) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE "CorporateMonthlyInvoice"
+         SET "amount" = $1, "updatedAt" = $2
+         WHERE "customerId" = $3 AND "status" = 'PENDENTE'`,
+        data.monthlyFee,
+        now,
+        customerId
+      );
+    }
+
     res.json({ success: true, message: 'Contrato mensal atualizado com sucesso!' });
   } catch (err) {
     next(err);
@@ -490,7 +510,7 @@ router.post('/corporate/:customerId/monthly-pay', authMiddleware, async (req: Au
   }
 });
 
-// POST /api/billing/corporate/:customerId/washes - Registrar carro lavado (data, modelo, placa)
+// POST /api/billing/corporate/:customerId/washes - Registrar carro lavado (data, modelo, placa e valor faturado opcional)
 router.post('/corporate/:customerId/washes', authMiddleware, async (req: AuthenticatedRequest, res: Response, next) => {
   try {
     await ensureBillingTables();
@@ -502,11 +522,28 @@ router.post('/corporate/:customerId/washes', authMiddleware, async (req: Authent
         vehiclePlate: z.string().trim().min(4, 'Placa do carro é obrigatória'),
         serviceDescription: z.string().trim().nullable().optional(),
         notes: z.string().trim().nullable().optional(),
+        amount: z.coerce.number().nonnegative().optional().default(0),
       })
       .parse(req.body);
 
     const parsedDate = parseLocalDate(data.washDate);
+    const cleanPlate = data.vehiclePlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const trimmedModel = data.vehicleModel.trim();
     const id = `wash_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    // Verifica se a empresa é Mensalista Fixa (ex: Oficina do Severo)
+    const contractRows = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT "isMonthlyFixed", "monthlyFee" FROM "CorporateContract" WHERE "customerId" = $1 LIMIT 1`,
+      customerId
+    );
+    const isMonthlyFixed = Boolean(
+      contractRows.length > 0 && contractRows[0].isMonthlyFixed && Number(contractRows[0].monthlyFee) > 0
+    );
+
+    const effectiveAmount = isMonthlyFixed ? 0 : Number(data.amount || 0);
+    const serviceLabel =
+      data.serviceDescription?.trim() ||
+      (isMonthlyFixed ? 'Lavagem (Mensalidade Fixa)' : 'Lavagem Corporativa');
 
     await prisma.$executeRawUnsafe(
       `INSERT INTO "CorporateWashLog" ("id", "customerId", "washDate", "vehicleModel", "vehiclePlate", "serviceDescription", "notes", "createdAt")
@@ -514,21 +551,114 @@ router.post('/corporate/:customerId/washes', authMiddleware, async (req: Authent
       id,
       customerId,
       parsedDate,
-      data.vehicleModel,
-      data.vehiclePlate.toUpperCase(),
-      data.serviceDescription || 'Lavagem',
+      trimmedModel,
+      cleanPlate,
+      serviceLabel,
       data.notes || null,
       new Date()
     );
+
+    // Garantir o veículo cadastrado na frota da empresa
+    let vehicleRecord = await prisma.vehicle.findFirst({
+      where: { plate: cleanPlate },
+    });
+    let autoCreatedVehicle: any = null;
+    if (!vehicleRecord && cleanPlate.length >= 4) {
+      const parts = trimmedModel.split(/\s+/).filter(Boolean);
+      const brand = parts.length > 1 ? parts[0].toUpperCase() : 'FROTA';
+      const modelOnly =
+        parts.length > 1 ? parts.slice(1).join(' ').toUpperCase() : trimmedModel.toUpperCase();
+      try {
+        const vCode = await generateUniqueVehicleCode();
+        vehicleRecord = await prisma.vehicle.create({
+          data: {
+            code: vCode,
+            customerId,
+            plate: cleanPlate,
+            brand: brand.length >= 2 ? brand : 'FROTA',
+            model: modelOnly.length >= 2 ? modelOnly : trimmedModel.toUpperCase(),
+            color: 'N/I',
+            year: new Date().getFullYear(),
+          },
+        });
+        autoCreatedVehicle = vehicleRecord;
+      } catch {
+        vehicleRecord = await prisma.vehicle.findFirst({ where: { plate: cleanPlate } });
+      }
+    }
+
+    // Para empresas NÃO-mensalistas (ex: Procisa Claro e novas empresas) com valor informado:
+    // Lança diretamente como O.S. Faturada (PENDENTE no Saldo a Faturar), SEM ir para o Kanban!
+    let createdOrder: any = null;
+    if (!isMonthlyFixed && effectiveAmount > 0 && vehicleRecord) {
+      let targetService = await prisma.service.findFirst({
+        where: {
+          active: true,
+          name: { contains: 'Empresa', mode: 'insensitive' },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      if (!targetService) {
+        targetService = await prisma.service.findFirst({
+          where: { active: true },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+
+      if (targetService) {
+        const orderNumber = await generateUniqueOrderNumber();
+        createdOrder = await prisma.serviceOrder.create({
+          data: {
+            orderNumber,
+            customerId,
+            vehicleId: vehicleRecord.id,
+            originalPrice: effectiveAmount,
+            adjustedPrice: effectiveAmount,
+            discountAmount: 0,
+            finalTotal: effectiveAmount,
+            paymentMethod: 'FATURADO',
+            paymentStatus: 'PENDENTE',
+            entryDate: parsedDate,
+            finishDate: parsedDate,
+            boxNumber: 1,
+            status: 'ENTREGUE',
+            notes: `[FATURADO_DIRETO]${data.notes ? ` ${data.notes}` : ''}`,
+            items: {
+              create: [
+                {
+                  serviceId: targetService.id,
+                  originalPrice: effectiveAmount,
+                  adjustedPrice: effectiveAmount,
+                  discount: 0,
+                  quantity: 1,
+                },
+              ],
+            },
+            statusHistory: {
+              create: {
+                previousStatus: null,
+                newStatus: 'ENTREGUE',
+                changedById: req.user?.id,
+                notes: 'Lançamento direto no faturamento corporativo (sem Kanban)',
+              },
+            },
+          },
+        });
+      }
+    }
 
     res.status(201).json({
       id,
       customerId,
       washDate: parsedDate,
-      vehicleModel: data.vehicleModel,
-      vehiclePlate: data.vehiclePlate.toUpperCase(),
-      serviceDescription: data.serviceDescription || 'Lavagem',
+      vehicleModel: trimmedModel,
+      vehiclePlate: cleanPlate,
+      serviceDescription: serviceLabel,
       notes: data.notes || null,
+      amount: effectiveAmount,
+      autoCreatedVehicle,
+      createdOrder,
     });
   } catch (err) {
     next(err);

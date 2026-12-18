@@ -1419,6 +1419,218 @@ router.put(
   }
 );
 
+// Editar assinante completo (Cliente + Veículo + Plano/Valor/Vencimento/Status)
+router.put(
+  '/subscriptions/:id',
+  authMiddleware,
+  async (req: AuthenticatedRequest, res: Response, next) => {
+    try {
+      await ensureClubTables();
+      const { id } = req.params;
+      const [sub] = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT a.*, v."placa" AS placa_atual
+         FROM "clube_assinaturas" a
+         JOIN "clube_veiculos" v ON v."id" = a."veiculo_id"
+         WHERE a."id" = $1`,
+        id
+      );
+
+      if (!sub) {
+        res.status(404).json({ error: 'Assinatura não encontrada.' });
+        return;
+      }
+
+      const {
+        cliente,
+        veiculo,
+        plano_id,
+        valor_mensal,
+        dia_vencimento,
+        status,
+        cancelamento_agendado,
+      } = req.body;
+
+      // 1. Atualizar Cliente
+      if (cliente) {
+        if (!cliente.nome || !String(cliente.nome).trim()) {
+          res.status(400).json({ error: 'Informe o nome do assinante.' });
+          return;
+        }
+        if (!cliente.whatsapp || cleanPhone(cliente.whatsapp).length < 10) {
+          res.status(400).json({ error: 'Informe o WhatsApp do assinante com DDD.' });
+          return;
+        }
+        await prisma.$executeRawUnsafe(
+          `UPDATE "clube_clientes"
+           SET "nome" = $1, "whatsapp" = $2, "email" = $3, "cpf" = $4, "observacoes" = $5, "updated_at" = NOW()
+           WHERE "id" = $6`,
+          String(cliente.nome).trim(),
+          String(cliente.whatsapp).trim(),
+          cliente.email ? String(cliente.email).trim() : null,
+          cliente.cpf ? String(cliente.cpf).trim() : null,
+          cliente.observacoes ? String(cliente.observacoes).trim() : null,
+          sub.cliente_id
+        );
+      }
+
+      // 2. Atualizar Veículo
+      if (veiculo) {
+        const placa = normalizePlate(veiculo.placa || '');
+        if (placa.length < 7) {
+          res.status(400).json({ error: 'Informe uma placa válida (7 caracteres).' });
+          return;
+        }
+        if (!veiculo.modelo || !String(veiculo.modelo).trim()) {
+          res.status(400).json({ error: 'Informe o modelo do veículo.' });
+          return;
+        }
+        const porte: ClubVehicleSize =
+          veiculo.porte === 'suv' || veiculo.porte === 'pickup'
+            ? veiculo.porte
+            : 'carro_pequeno';
+
+        // Verificar conflito de placa com outro veículo
+        const conflictVeh = await prisma.$queryRawUnsafe<any[]>(
+          `SELECT "id" FROM "clube_veiculos" WHERE "placa" = $1 AND "id" <> $2 LIMIT 1`,
+          placa,
+          sub.veiculo_id
+        );
+        if (conflictVeh.length > 0) {
+          res.status(400).json({
+            error: `A placa ${placa} já está cadastrada em outro veículo do clube.`,
+          });
+          return;
+        }
+
+        await prisma.$executeRawUnsafe(
+          `UPDATE "clube_veiculos"
+           SET "placa" = $1, "modelo" = $2, "cor" = $3, "porte" = $4, "foto_url" = $5, "updated_at" = NOW()
+           WHERE "id" = $6`,
+          placa,
+          String(veiculo.modelo).trim(),
+          veiculo.cor ? String(veiculo.cor).trim() : '',
+          porte,
+          veiculo.foto_url ? String(veiculo.foto_url).trim() : null,
+          sub.veiculo_id
+        );
+      }
+
+      // 3. Atualizar Assinatura (Plano, Valor Mensal, Dia de Vencimento, Status)
+      const nextPlanId = plano_id || sub.plano_id;
+      const nextValorMensal =
+        valor_mensal !== undefined ? Math.max(0, Number(valor_mensal)) : Number(sub.valor_mensal);
+      const nextDiaVenc =
+        dia_vencimento !== undefined ? clampDueDay(Number(dia_vencimento)) : Number(sub.dia_vencimento);
+      const validStatuses = ['ativa', 'pausada', 'cancelada', 'inadimplente'];
+      const nextStatus =
+        status && validStatuses.includes(status) ? status : sub.status;
+      const nextCancelAgendado =
+        cancelamento_agendado !== undefined
+          ? Boolean(cancelamento_agendado)
+          : nextStatus === 'cancelada'
+            ? false
+            : Boolean(sub.cancelamento_agendado);
+
+      await prisma.$executeRawUnsafe(
+        `UPDATE "clube_assinaturas"
+         SET "plano_id" = $1,
+             "valor_mensal" = $2,
+             "dia_vencimento" = $3,
+             "status" = $4,
+             "cancelamento_agendado" = $5,
+             "updated_at" = NOW()
+         WHERE "id" = $6`,
+        nextPlanId,
+        nextValorMensal,
+        nextDiaVenc,
+        nextStatus,
+        nextCancelAgendado,
+        id
+      );
+
+      // Se houver pagamento pendente/atrasado em aberto e o valor mensal mudou, atualiza o valor da cobrança aberta
+      if (valor_mensal !== undefined && Number(valor_mensal) !== Number(sub.valor_mensal)) {
+        await prisma.$executeRawUnsafe(
+          `UPDATE "clube_pagamentos"
+           SET "valor" = $1
+           WHERE "assinatura_id" = $2 AND "status" <> 'pago'`,
+          nextValorMensal,
+          id
+        );
+      }
+
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "clube_historico" ("id", "assinatura_id", "tipo_evento", "descricao", "registrado_por", "created_at")
+         VALUES ($1, $2, 'EDICAO', $3, $4, NOW())`,
+        randomUUID(),
+        id,
+        `Cadastro do assinante editado (Valor: R$ ${nextValorMensal.toFixed(2)}, Vencimento dia ${nextDiaVenc}, Status: ${nextStatus}).`,
+        req.user?.name || 'Operador'
+      );
+
+      const [hydrated] = await hydrateSubscriptions(`WHERE a."id" = $1`, [id]);
+      res.json(hydrated);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Excluir assinante e assinatura do Clube Primo Jato
+router.delete(
+  '/subscriptions/:id',
+  authMiddleware,
+  async (req: AuthenticatedRequest, res: Response, next) => {
+    try {
+      await ensureClubTables();
+      const { id } = req.params;
+      const [sub] = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT * FROM "clube_assinaturas" WHERE "id" = $1`,
+        id
+      );
+
+      if (!sub) {
+        res.status(404).json({ error: 'Assinatura não encontrada.' });
+        return;
+      }
+
+      // Excluir assinatura (pagamentos, usos e histórico são removidos em cascata)
+      await prisma.$executeRawUnsafe(
+        `DELETE FROM "clube_assinaturas" WHERE "id" = $1`,
+        id
+      );
+
+      // Remover veículo se não estiver vinculado a nenhuma outra assinatura
+      const otherVehSubs = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT COUNT(*)::int AS cnt FROM "clube_assinaturas" WHERE "veiculo_id" = $1`,
+        sub.veiculo_id
+      );
+      if ((otherVehSubs[0]?.cnt || 0) === 0) {
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM "clube_veiculos" WHERE "id" = $1`,
+          sub.veiculo_id
+        );
+      }
+
+      // Remover cliente do clube se não tiver mais nenhuma assinatura
+      const otherCliSubs = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT COUNT(*)::int AS cnt FROM "clube_assinaturas" WHERE "cliente_id" = $1`,
+        sub.cliente_id
+      );
+      if ((otherCliSubs[0]?.cnt || 0) === 0) {
+        await prisma.$executeRawUnsafe(
+          `DELETE FROM "clube_clientes" WHERE "id" = $1`,
+          sub.cliente_id
+        );
+      }
+
+      res.json({ success: true, message: 'Assinante excluído com sucesso!' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 // Regra 7: Agendar Troca de Plano ou de Veículo para o próximo ciclo (registrando histórico)
 router.post(
   '/subscriptions/:id/schedule-change',

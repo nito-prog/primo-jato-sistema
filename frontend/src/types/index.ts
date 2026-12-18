@@ -843,3 +843,51 @@ export interface ClubReportsResponse {
     taxa_uso_percentual: number;
   }[];
 }
+
+// =========================================================================
+// CRÉDITOS DE LAVAGEM (Lavagens Pagas Antecipadas — Fora do Clube)
+// =========================================================================
+
+export interface WashCreditUsage {
+  id: string;
+  creditId: string;
+  usedAt: string;
+  vehiclePlate?: string | null;
+  vehicleModel?: string | null;
+  usedBy: string;
+  notes?: string | null;
+}
+
+export interface WashCreditPackage {
+  id: string;
+  customerId?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  vehiclePlate?: string | null;
+  vehicleModel?: string | null;
+  serviceName: string;
+  totalWashes: number;
+  usedWashes: number;
+  remainingWashes: number;
+  totalPaid: number;
+  paymentMethod: string;
+  purchaseDate: string;
+  expiresAt?: string | null;
+  status: 'ATIVO' | 'CONCLUIDO' | 'CANCELADO';
+  isExpired?: boolean;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  usages: WashCreditUsage[];
+}
+
+export interface WashCreditsResponse {
+  summary: {
+    activeCount: number;
+    completedCount: number;
+    totalRemainingWashes: number;
+    totalUsedWashes: number;
+    totalPaidAmount: number;
+  };
+  credits: WashCreditPackage[];
+}

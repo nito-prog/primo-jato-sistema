@@ -17,6 +17,8 @@ interface ClubSubscriberDetailModalProps {
   onClose: () => void;
   onUpdated: () => void;
   onRequestWash: (sub: ClubSubscription) => void;
+  onRequestEdit?: (sub: ClubSubscription) => void;
+  onRequestDelete?: (sub: ClubSubscription) => void;
   showToast: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -32,6 +34,8 @@ export const ClubSubscriberDetailModal: React.FC<ClubSubscriberDetailModalProps>
   onClose,
   onUpdated,
   onRequestWash,
+  onRequestEdit,
+  onRequestDelete,
   showToast,
 }) => {
   const [loading, setLoading] = useState(false);
@@ -505,13 +509,36 @@ export const ClubSubscriberDetailModal: React.FC<ClubSubscriberDetailModalProps>
                       type="button"
                       disabled={saving}
                       onClick={handleCancelSubscription}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-color-error/15 hover:bg-color-error/25 text-color-error border border-color-error/30 text-xs font-semibold transition ml-auto"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold transition"
                     >
                       <span className="material-symbols-outlined text-sm">cancel</span>
                       <span>Cancelar</span>
                     </button>
                   )}
                 </>
+              )}
+
+              {onRequestEdit && (
+                <button
+                  type="button"
+                  onClick={() => onRequestEdit(sub)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-high hover:bg-main-gold/20 text-main-gold border border-main-gold/30 text-xs font-semibold transition"
+                >
+                  <span className="material-symbols-outlined text-sm">edit</span>
+                  <span>Editar</span>
+                </button>
+              )}
+
+              {onRequestDelete && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => onRequestDelete(sub)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-color-error/15 hover:bg-color-error/30 text-color-error border border-color-error/40 text-xs font-semibold transition ml-auto"
+                >
+                  <span className="material-symbols-outlined text-sm">delete</span>
+                  <span>Excluir</span>
+                </button>
               )}
             </div>
 

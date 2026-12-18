@@ -247,11 +247,29 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
     const data = createOrderSchema.parse(req.body);
     const resolvedItems = await resolveOrderItemsWithCustomServices(data.items);
 
-    const originalPrice = resolvedItems.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
-    const adjustedSubtotal = resolvedItems.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
-    const finalTotal = Math.max(0, adjustedSubtotal - data.discountAmount);
+    // Verifica se o cliente possui Contrato de Valor Único Mensal (Mensalista Fixo)
+    let isMonthlyFixedCustomer = false;
+    try {
+      const contractRows = await prisma.$queryRawUnsafe<any[]>(
+        `SELECT "isMonthlyFixed", "monthlyFee" FROM "CorporateContract" WHERE "customerId" = $1 LIMIT 1`,
+        data.customerId
+      );
+      if (contractRows.length > 0 && contractRows[0].isMonthlyFixed && Number(contractRows[0].monthlyFee) > 0) {
+        isMonthlyFixedCustomer = true;
+      }
+    } catch {
+      // Tabela CorporateContract pode ainda não existir
+    }
 
-    const hasPriceOverride = resolvedItems.some((i) => i.adjustedPrice !== i.originalPrice) || data.discountAmount > 0;
+    const originalPrice = resolvedItems.reduce((acc, item) => acc + item.originalPrice * item.quantity, 0);
+    const adjustedSubtotal = isMonthlyFixedCustomer
+      ? 0
+      : resolvedItems.reduce((acc, item) => acc + item.adjustedPrice * item.quantity, 0);
+    const finalTotal = isMonthlyFixedCustomer ? 0 : Math.max(0, adjustedSubtotal - data.discountAmount);
+
+    const hasPriceOverride =
+      !isMonthlyFixedCustomer &&
+      (resolvedItems.some((i) => i.adjustedPrice !== i.originalPrice) || data.discountAmount > 0);
     if (hasPriceOverride) {
       if (!['ADMIN', 'GERENTE'].includes(req.user?.role || '')) {
         res.status(403).json({
@@ -277,23 +295,27 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
         vehicleId: data.vehicleId,
         originalPrice,
         adjustedPrice: adjustedSubtotal,
-        discountAmount: data.discountAmount,
-        discountJustification: data.discountJustification || null,
+        discountAmount: isMonthlyFixedCustomer ? 0 : data.discountAmount,
+        discountJustification: isMonthlyFixedCustomer
+          ? 'Incluso no Contrato de Mensalidade Fixa'
+          : data.discountJustification || null,
         finalTotal,
-        paymentMethod: data.paymentMethod || null,
-        paymentStatus: data.paymentStatus,
+        paymentMethod: isMonthlyFixedCustomer ? 'FATURADO' : data.paymentMethod || null,
+        paymentStatus: isMonthlyFixedCustomer ? 'PAGO' : data.paymentStatus,
         ...(parsedEntryDate ? { entryDate: parsedEntryDate } : {}),
         employeeId: data.employeeId || null,
         boxNumber: data.boxNumber || 1,
         status: 'AGUARDANDO',
-        notes: data.notes || null,
+        notes: isMonthlyFixedCustomer
+          ? `${data.notes ? data.notes + ' • ' : ''}[Incluso na Mensalidade Fixa]`
+          : data.notes || null,
         photos: data.photos || null,
         items: {
           create: resolvedItems.map((item) => ({
             serviceId: item.serviceId,
             originalPrice: item.originalPrice,
-            adjustedPrice: item.adjustedPrice,
-            discount: item.discount,
+            adjustedPrice: isMonthlyFixedCustomer ? 0 : item.adjustedPrice,
+            discount: isMonthlyFixedCustomer ? 0 : item.discount,
             quantity: item.quantity,
             employeeId: item.employeeId || data.employeeId || null,
           })),
@@ -313,6 +335,28 @@ router.post('/', authMiddleware, requirePermission('ORDERS_CREATE'), async (req:
         items: { include: { service: true } },
       },
     });
+
+    // Se for cliente Mensalista Fixo, também registra automaticamente na lista de Carros Lavados
+    if (isMonthlyFixedCustomer && order.vehicle) {
+      try {
+        const washId = `wash_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const svcDesc = order.items.map((i) => i.service.name).join(', ') || 'Lavagem';
+        await prisma.$executeRawUnsafe(
+          `INSERT INTO "CorporateWashLog" ("id", "customerId", "washDate", "vehicleModel", "vehiclePlate", "serviceDescription", "notes", "createdAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          washId,
+          order.customerId,
+          order.entryDate || new Date(),
+          `${order.vehicle.brand} ${order.vehicle.model}`.trim(),
+          order.vehicle.plate.toUpperCase(),
+          svcDesc,
+          `O.S. #${order.orderNumber} (Incluso na Mensalidade Fixa)`,
+          new Date()
+        );
+      } catch {
+        // Ignora caso CorporateWashLog ainda não exista
+      }
+    }
 
     let installmentsCreated: any[] = [];
     if (data.paymentMethod === 'CREDIARIO' && data.installmentPlan) {

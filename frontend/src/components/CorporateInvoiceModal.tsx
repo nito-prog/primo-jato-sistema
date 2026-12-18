@@ -17,11 +17,15 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
 }) => {
   if (!isOpen || !company) return null;
 
-  const ordersToShow = onlyPending
-    ? company.orders.filter((o) => o.paymentStatus === 'PENDENTE' || o.paymentStatus === 'PARCIAL')
-    : company.orders;
+  const ordersToShow = company.contract?.isMonthlyFixed
+    ? []
+    : onlyPending
+      ? company.orders.filter((o) => o.paymentStatus === 'PENDENTE' || o.paymentStatus === 'PARCIAL')
+      : company.orders;
 
-  const ordersTotal = ordersToShow.reduce((sum, o) => sum + o.finalTotal, 0);
+  const ordersTotal = company.contract?.isMonthlyFixed
+    ? 0
+    : ordersToShow.reduce((sum, o) => sum + o.finalTotal, 0);
   const monthlyFeeToAdd =
     company.contract?.isMonthlyFixed && company.monthlyInvoice
       ? !onlyPending || company.monthlyInvoice.status !== 'PAGO'
@@ -122,7 +126,10 @@ export const CorporateInvoiceModal: React.FC<CorporateInvoiceModalProps> = ({
                   </p>
                 )}
                 <p className="text-neutral-700">
-                  <strong>Qtd. de Ordens:</strong> {ordersToShow.length} registro(s)
+                  <strong>{company.contract?.isMonthlyFixed ? 'Carros Lavados:' : 'Qtd. de Ordens:'}</strong>{' '}
+                  {company.contract?.isMonthlyFixed
+                    ? `${company.washLogs?.length || 0} lavagem(ns)`
+                    : `${ordersToShow.length} registro(s)`}
                 </p>
               </div>
             </div>
