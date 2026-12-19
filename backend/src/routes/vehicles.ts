@@ -4,6 +4,7 @@ import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { generateUniqueVehicleCode } from '../utils/codeGenerator';
 import { enrichWithVehicleTypes, setVehicleTypeInDb, VEHICLE_TYPES } from '../utils/vehicleTypes';
+import { findVehicleIdsAccentInsensitive } from '../utils/textSearch';
 
 const router = Router();
 
@@ -46,14 +47,8 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
       where.customerId = customerId;
     }
     if (search) {
-      const cleanPlate = normalizePlate(search);
-      where.OR = [
-        { plate: { contains: cleanPlate || search, mode: 'insensitive' } },
-        { brand: { contains: search, mode: 'insensitive' } },
-        { model: { contains: search, mode: 'insensitive' } },
-        { color: { contains: search, mode: 'insensitive' } },
-        { customer: { name: { contains: search, mode: 'insensitive' } } },
-      ];
+      const matchedIds = await findVehicleIdsAccentInsensitive(search);
+      where.id = { in: matchedIds.length > 0 ? matchedIds : ['__none__'] };
     }
 
     const vehicles = await prisma.vehicle.findMany({

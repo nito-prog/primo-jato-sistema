@@ -4,6 +4,7 @@ import { prisma } from '../prisma';
 import { authMiddleware, AuthenticatedRequest } from '../middlewares/auth';
 import { generateUniqueCustomerCode } from '../utils/codeGenerator';
 import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
+import { findCustomerIdsAccentInsensitive } from '../utils/textSearch';
 
 const router = Router();
 
@@ -29,26 +30,8 @@ router.get('/', authMiddleware, async (req: AuthenticatedRequest, res: Response,
 
     const where: any = {};
     if (search) {
-      const cleanPlateSearch = search.replace(/[^A-Za-z0-9]/g, '');
-      where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
-        { phone: { contains: search, mode: 'insensitive' } },
-        { whatsapp: { contains: search, mode: 'insensitive' } },
-        { document: { contains: search, mode: 'insensitive' } },
-        { code: { contains: search, mode: 'insensitive' } },
-        {
-          vehicles: {
-            some: {
-              deletedAt: null,
-              OR: [
-                { plate: { contains: cleanPlateSearch || search, mode: 'insensitive' } },
-                { brand: { contains: search, mode: 'insensitive' } },
-                { model: { contains: search, mode: 'insensitive' } },
-              ],
-            },
-          },
-        },
-      ];
+      const matchedIds = await findCustomerIdsAccentInsensitive(search);
+      where.id = { in: matchedIds.length > 0 ? matchedIds : ['__none__'] };
     }
 
     const [total, customers] = await Promise.all([

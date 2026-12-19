@@ -5,6 +5,7 @@ import { authMiddleware, requirePermission, AuthenticatedRequest } from '../midd
 import { recordLoyaltyPoint } from './loyalty';
 import { generateUniqueOrderNumber } from '../utils/codeGenerator';
 import { enrichWithVehicleTypes } from '../utils/vehicleTypes';
+import { findOrderIdsAccentInsensitive } from '../utils/textSearch';
 import {
   createOrReplaceInstallmentPlan,
   ensureInstallmentsTable,
@@ -170,15 +171,8 @@ router.get('/', authMiddleware, requirePermission('DASHBOARD_VIEW'), async (req:
       };
     }
     if (search) {
-      const cleanPlateSearch = search.replace(/[^A-Za-z0-9]/g, '');
-      where.OR = [
-        { orderNumber: { contains: search, mode: 'insensitive' } },
-        { customer: { name: { contains: search, mode: 'insensitive' } } },
-        { customer: { phone: { contains: search, mode: 'insensitive' } } },
-        { vehicle: { plate: { contains: cleanPlateSearch || search, mode: 'insensitive' } } },
-        { vehicle: { brand: { contains: search, mode: 'insensitive' } } },
-        { vehicle: { model: { contains: search, mode: 'insensitive' } } },
-      ];
+      const matchedIds = await findOrderIdsAccentInsensitive(search);
+      where.id = { in: matchedIds.length > 0 ? matchedIds : ['__none__'] };
     }
 
     const orders = await prisma.serviceOrder.findMany({
